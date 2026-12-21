@@ -2,12 +2,8 @@
 
 import {
   ArrowLeft,
-  ClipboardList,
   Download,
-  FileSpreadsheet,
-  TrendingUp,
   TriangleAlert,
-  Wallet,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -15,7 +11,6 @@ import { useState } from 'react';
 import { Badge, ProjectStatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { HelperBanner } from '@/components/ui/helper-banner';
-import { KpiCard } from '@/components/ui/kpi-card';
 import { useToast } from '@/components/ui/toast';
 import { errorMessage } from '@/lib/api';
 import type { AuthUser } from '@/server/auth';
@@ -28,13 +23,13 @@ import type {
   ProcurementMatrixDTO,
   ProjectDetailDTO,
 } from '@/lib/dto';
-import { formatCurrency } from '@/lib/format';
 import { roleLabel, type Role } from '@/lib/roles';
 import { BillingTab } from './billing-tab';
 import { CashFlowTab } from './cash-flow-tab';
 import { ClosingTab } from './closing-tab';
 import { MasterTab } from './master-tab';
 import { ProcurementTab } from './procurement-tab';
+import { ProjectDirectionSummary } from './project-direction-summary';
 
 export type NoticeTone = 'success' | 'danger' | 'info';
 
@@ -270,35 +265,7 @@ export function ProjectWorkspace({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          label="Nilai Kontrak"
-          value={formatCurrency(project.contractValue)}
-          hint={`${project.contractCount} kontrak • ${project.divisionCount} divisi`}
-          icon={<FileSpreadsheet className="size-4" />}
-        />
-        <KpiCard
-          label="Anggaran PB / PO"
-          value={formatCurrency(cashFlow.procurement.totalPbBudgetValue)}
-          hint={`PO ${formatCurrency(cashFlow.procurement.totalPoValue)} • ${cashFlow.procurement.poCount} item`}
-          tone="info"
-          icon={<ClipboardList className="size-4" />}
-        />
-        <KpiCard
-          label="Total Cash In"
-          value={formatCurrency(cashFlow.totals.totalCashIn)}
-          hint={`Progres ${cashFlow.progress.isComplete ? '100% lengkap' : 'belum lengkap'}`}
-          tone="positive"
-          icon={<TrendingUp className="size-4" />}
-        />
-        <KpiCard
-          label="Cash In Realisasi"
-          value={formatCurrency(cashFlow.totals.totalCashInRealized)}
-          hint={`Cash Out realisasi ${formatCurrency(cashFlow.totals.totalCashOutRealized)}`}
-          tone="positive"
-          icon={<Wallet className="size-4" />}
-        />
-      </div>
+      <ProjectDirectionSummary project={project} cashFlow={cashFlow} />
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div

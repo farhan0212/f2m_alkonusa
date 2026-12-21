@@ -273,3 +273,13 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **UI:** form PO tidak lagi menampilkan DP %, termin pelunasan, lead-time produksi, atau milestone; MOS tetap tampil sebagai penanda. Tab pengadaan menampilkan ringkasan rencana bayar (total, dibayar, jumlah termin, jatuh tempo berikutnya). Master proyek tidak lagi memiliki bagian lead-time. Finance hanya menampilkan termin rencana bayar.
 - **RBAC:** Purchasing/Admin mengelola PO dan rencana bayar; Keuangan/Admin mengelola status pembayaran/giro; PIC/PM Proyek hanya `mosTargetDate` dan tidak dipaksa mengisi termin saat hanya mengubah MOS.
 - **Verifikasi 2026-12-21:** `npx prisma db push --accept-data-loss` + `npx prisma generate` sukses; migrasi data 9 PO / 18 termin (dry-run lalu apply, idempoten); `npx tsc --noEmit` lulus; `npx vitest run` 46 file / 402 test lulus; `npx next build` sukses. Rincian: `docs/PO_PAYMENT_TERMS.md`.
+
+## 19. Ringkasan Arah Proyek di Workspace (Ditambahkan 2026-12-21)
+
+- **Ringkasan:** Empat `KpiCard` statis di atas tab workspace (`project-workspace.tsx`) diganti `ProjectDirectionSummary`: enam tile nilai **Nilai Kontrak**, **Rencana Cash In**, **Realisasi Cash In**, **Rencana Cash Out**, **Realisasi Cash Out**, dan **Progres Kumulatif (%)**, plus baris **Nett Cash Flow**, **Saldo Kas Akhir**, dan badge defisit/tidak defisit.
+- **Sumber data:** Hanya `ProjectDetailDTO` dan `CashFlowDTO` yang sudah dikirim ke halaman; tidak ada query, API, atau perubahan schema Prisma.
+- **Engine murni:** `src/core/engine/projectDirectionSummary.ts` mengekspor `latestCumulativeProgress`, `calculateWeightedCumulativeProgress`, dan `buildProjectDirectionSummary` (diekspor lewat `index.ts`). Semua nominal uang dan persentase memakai `decimal.js`.
+- **Rumus:** Progres kumulatif proyek = rata-rata tertimbang nilai kontrak dari progres terakhir tiap kontrak (kontrak belum diisi = 0%, fallback rata-rata sederhana bila seluruh nilai kontrak nol). Tingkat koleksi = realisasi ÷ rencana Cash In; tingkat pembayaran = realisasi ÷ (rencana + realisasi) Cash Out. Sisa Cash In = rencana − realisasi; sisa Cash Out = termin belum dibayar.
+- **Interaksi:** Tombol **Lihat rincian / Tutup rincian** (`aria-expanded`/`aria-controls`) membuka panel di tempat berisi tabel Rekonsiliasi Kas (Rencana/Realisasi/Sisa) dan progres per kontrak; tidak berpindah tab. Progress bar memakai role `progressbar` dengan ARIA.
+- **Komponen:** `src/components/projects/project-direction-summary.tsx` dan primitif `src/components/ui/progress-bar.tsx`.
+- **Verifikasi 2026-12-21:** `npx tsc --noEmit` lulus; `npx vitest run` 48 file / 417 test lulus; `npx next build` sukses. Rincian: `docs/PROJECT_DIRECTION_SUMMARY.md`.

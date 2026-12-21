@@ -19,3 +19,4 @@ export * from './progressComparison';
 export * from './billingMatrix';
 export * from './billingKpi';
 export * from './financeBilling';
+export * from './projectDirectionSummary';
