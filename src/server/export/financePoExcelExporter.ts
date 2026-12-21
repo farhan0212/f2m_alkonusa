@@ -147,8 +147,8 @@ function buildPoSheet(
       status: FINANCE_PO_STATUS_LABELS[row.status] ?? row.status,
       termSource:
         row.paymentTermsCount > 0
-          ? `Termin Fleksibel (${row.paymentTermsCount})`
-          : 'Jadwal MOS',
+          ? `Termin Rencana Bayar (${row.paymentTermsCount})`
+          : 'Belum ada rencana bayar',
     });
 
     for (const column of PO_COLUMNS) {
@@ -198,7 +198,7 @@ function buildTermSheet(
       giroNumber: row.giroNumber ?? '—',
       giroDueDate: row.giroDueDate ?? '—',
       paidDate: row.paidDate ?? '—',
-      source: row.source === 'TERM' ? 'Termin Fleksibel' : 'Jadwal MOS',
+      source: 'Termin Rencana Bayar',
       notes: row.notes ?? '',
     });
 

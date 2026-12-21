@@ -24,11 +24,9 @@ import {
   createSnapshotSchema,
   reopenPeriodSchema,
   saveProgressPlansSchema,
-  setCashOutPaidSchema,
   type CreateSnapshotInput,
   type ReopenPeriodInput,
   type SaveProgressPlansInput,
-  type SetCashOutPaidInput,
 } from "../validation";
 import {
   aggregateBudgetVsPo,
@@ -41,7 +39,6 @@ import {
   formatIsoDate,
   reconcileCashOutBatch,
   resolvePoCashOutView,
-  splitPurchaseOrder,
   toCashInPeriodAmounts,
   sumMoney,
   type CashFlowSeriesAmountRow,
@@ -54,7 +51,6 @@ import {
   getClosedPeriodKeys,
   isDateInClosedPeriod,
   isPeriodClosed,
-  isScheduleLocked,
   LOCKED_PERIOD_MESSAGE,
   periodLockKey,
 } from "./periodLock";
@@ -162,8 +158,6 @@ export interface CashFlowItemDTO {
   poNumber: string | null;
   isForecast: boolean;
   poValue: string;
-  dpAmount: string;
-  settlementAmount: string;
   mosTargetDate: string | null;
   periods: CashFlowItemPeriodDTO[];
 }
@@ -195,12 +189,6 @@ export interface CashFlowDTO {
     cashFlowStartMonth: number;
     cashFlowEndYear: number;
     cashFlowEndMonth: number;
-    leadTime: {
-      approvalLeadDays: number;
-      poLeadDays: number;
-      dpLeadDays: number;
-      giroLeadDays: number;
-    };
   };
   openingBalance: string;
   months: CashFlowMonthDTO[];
@@ -302,7 +290,6 @@ export async function computeProjectCashFlow(
         division: true,
         purchaseOrders: {
           include: {
-            cashOutSchedules: true,
             paymentTerms: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] },
           },
         },
@@ -397,12 +384,6 @@ export async function computeProjectCashFlow(
           giroDueDate: formatDatabaseDate(term.giroDueDate),
           paidDate: formatDatabaseDate(term.paidDate),
         })),
-        cashOutSchedules: order.cashOutSchedules,
-        dpDueDate: formatDatabaseDate(order.dpDueDate),
-        settlementDueDate: formatDatabaseDate(order.settlementDueDate),
-        fallbackDate:
-          formatDatabaseDate(order.settlementDueDate) ??
-          formatDatabaseDate(order.mosTargetDate),
       });
 
       return { order, view };
@@ -484,7 +465,6 @@ export async function computeProjectCashFlow(
         purchaseOrders: budget.purchaseOrders.map((order) => ({
           poValue: order.poValue.toString(),
           isForecast: order.isForecast,
-          dpPercentage: order.dpPercentage.toString(),
         })),
       });
 
@@ -531,26 +511,21 @@ export async function computeProjectCashFlow(
     );
   }
 
-  const ordersWithoutMos = budgetCashOutViews.flatMap((entry) =>
-    entry.orders.filter(
-      ({ order, view }) =>
-        view.source === "SCHEDULE" && order.mosTargetDate === null,
-    ),
+  const ordersWithoutTerms = budgetCashOutViews.flatMap((entry) =>
+    entry.orders.filter(({ order }) => order.paymentTerms.length === 0),
   );
 
-  if (ordersWithoutMos.length > 0) {
+  if (ordersWithoutTerms.length > 0) {
     warnings.push(
-      `${ordersWithoutMos.length} item PO belum memiliki tanggal MOS sehingga jadwal pembayarannya ditahan.`,
+      `${ordersWithoutTerms.length} item PO belum memiliki rencana bayar/termin sehingga tidak masuk matriks arus kas.`,
     );
   }
 
   const unassignedTermRows = budgetCashOutViews.flatMap((entry) =>
     entry.orders.flatMap(({ view }) =>
-      view.source === "TERM"
-        ? view.rows.filter(
-            (row) => row.periodYear === null || row.periodMonth === null,
-          )
-        : [],
+      view.rows.filter(
+        (row) => row.periodYear === null || row.periodMonth === null,
+      ),
     ),
   );
 
@@ -602,12 +577,6 @@ export async function computeProjectCashFlow(
       cashFlowStartMonth: project.cashFlowStartMonth,
       cashFlowEndYear: project.cashFlowEndYear,
       cashFlowEndMonth: project.cashFlowEndMonth,
-      leadTime: {
-        approvalLeadDays: project.approvalLeadDays,
-        poLeadDays: project.poLeadDays,
-        dpLeadDays: project.dpLeadDays,
-        giroLeadDays: project.giroLeadDays,
-      },
     },
     openingBalance: decimalToMoneyString(liquidity.openingBalance),
     months: liquidity.months.map((month) => ({
@@ -760,78 +729,43 @@ export async function computeProjectCashFlow(
     items: budgetCashOutViews.flatMap((entry) =>
       entry.orders.map(({ order, view }) => {
         const budget = entry.budget;
-        const split = splitPurchaseOrder({
-          poValue: order.poValue.toString(),
-          dpPercentage: order.dpPercentage.toString(),
-        });
 
-        const periodsFromTerms = view.source === "TERM"
-          ? view.rows
-              .filter(
-                (row) => row.periodYear !== null && row.periodMonth !== null,
-              )
-              .map((row) => {
-                const periodYear = row.periodYear as number;
-                const periodMonth = row.periodMonth as number;
-                const isLocked =
-                  row.isPaid &&
-                  (isPeriodClosed(periodYear, periodMonth, closedPeriodKeys) ||
-                    (row.paidDate !== null &&
-                      isDateInClosedPeriod(row.paidDate, closedPeriodKeys)));
+        const periodsFromTerms = view.rows
+          .filter(
+            (row) => row.periodYear !== null && row.periodMonth !== null,
+          )
+          .map((row) => {
+            const periodYear = row.periodYear as number;
+            const periodMonth = row.periodMonth as number;
+            const isLocked =
+              row.isPaid &&
+              (isPeriodClosed(periodYear, periodMonth, closedPeriodKeys) ||
+                (row.paidDate !== null &&
+                  isDateInClosedPeriod(row.paidDate, closedPeriodKeys)));
 
-                return {
-                  scheduleId: row.termId ?? row.scheduleId ?? "",
-                  paymentType: row.label,
-                  termId: row.termId,
-                  label: row.label,
-                  paymentMethod: row.paymentMethod,
-                  termStatus: row.status,
-                  giroNumber: row.giroNumber,
-                  giroDueDate: formatIsoDate(row.giroDueDate),
-                  dueDate: formatIsoDate(row.effectiveDate),
-                  periodYear,
-                  periodMonth,
-                  amount: decimalToMoneyString(row.amount),
-                  isPaid: row.isPaid,
-                  paidAt: row.paidDate === null ? null : formatIsoDate(row.paidDate),
-                  isLocked,
-                  isClosedPeriod: isPeriodClosed(
-                    periodYear,
-                    periodMonth,
-                    closedPeriodKeys,
-                  ),
-                };
-              })
-          : [...order.cashOutSchedules]
-              .sort(
-                (left, right) =>
-                  left.periodYear * 12 +
-                  left.periodMonth -
-                  (right.periodYear * 12 + right.periodMonth),
-              )
-              .map((schedule) => ({
-                scheduleId: schedule.id,
-                paymentType: schedule.paymentType,
-                termId: null,
-                label: null,
-                paymentMethod: null,
-                termStatus: null,
-                giroNumber: null,
-                giroDueDate: null,
-                dueDate: formatDatabaseDate(schedule.dueDate),
-                periodYear: schedule.periodYear,
-                periodMonth: schedule.periodMonth,
-                amount: decimalToMoneyString(schedule.amount),
-                isPaid: schedule.isPaid,
-                paidAt:
-                  schedule.paidAt === null ? null : schedule.paidAt.toISOString(),
-                isLocked: isScheduleLocked(schedule, closedPeriodKeys),
-                isClosedPeriod: isPeriodClosed(
-                  schedule.periodYear,
-                  schedule.periodMonth,
-                  closedPeriodKeys,
-                ),
-              }));
+            return {
+              scheduleId: row.termId ?? row.scheduleId ?? "",
+              paymentType: row.label,
+              termId: row.termId,
+              label: row.label,
+              paymentMethod: row.paymentMethod,
+              termStatus: row.status,
+              giroNumber: row.giroNumber,
+              giroDueDate: formatIsoDate(row.giroDueDate),
+              dueDate: formatIsoDate(row.effectiveDate),
+              periodYear,
+              periodMonth,
+              amount: decimalToMoneyString(row.amount),
+              isPaid: row.isPaid,
+              paidAt: row.paidDate === null ? null : formatIsoDate(row.paidDate),
+              isLocked,
+              isClosedPeriod: isPeriodClosed(
+                periodYear,
+                periodMonth,
+                closedPeriodKeys,
+              ),
+            };
+          });
 
         return {
           purchaseOrderItemId: order.id,
@@ -843,8 +777,6 @@ export async function computeProjectCashFlow(
           poNumber: order.poNumber,
           isForecast: order.isForecast,
           poValue: decimalToMoneyString(order.poValue),
-          dpAmount: decimalToMoneyString(split.dpAmount),
-          settlementAmount: decimalToMoneyString(split.settlementAmount),
           mosTargetDate: formatDatabaseDate(order.mosTargetDate),
           periods: periodsFromTerms,
         };
@@ -1262,150 +1194,6 @@ export async function saveMonthlyProgressRealizations(
   input: SaveProgressPlansInput,
 ): Promise<SaveProgressPlansResult> {
   return saveProgressRows(userId, projectId, input, "REALIZATION");
-}
-
-export interface CashOutScheduleStatusDTO {
-  id: string;
-  paymentType: string;
-  amount: string;
-  periodYear: number;
-  periodMonth: number;
-  isPaid: boolean;
-  paidAt: string | null;
-}
-
-/**
- * Memverifikasi/membatalkan status pembayaran satu termin cash out.
- *
- * Aturan penguncian periode (Snapshot):
- * - Termin yang sudah lunas dan periodenya/paidAt-nya berada di periode tertutup
- *   terkunci (409) — tidak dapat dibatalkan maupun diubah.
- * - Termin belum lunas dari periode lampau yang sudah ditutup boleh dilunasi,
- *   namun realisasinya dicatat ke periode aktif berjalan (bukan mundur ke bulan
- *   yang sudah ditutup).
- */
-export async function setCashOutSchedulePaid(
-  userId: string,
-  scheduleId: string,
-  input: SetCashOutPaidInput,
-): Promise<CashOutScheduleStatusDTO> {
-  const schedule = await db.cashOutSchedule.findUnique({
-    where: { id: scheduleId },
-    include: {
-      purchaseOrderItem: {
-        include: { budgetItem: { select: { projectId: true } } },
-      },
-    },
-  });
-
-  if (!schedule) {
-    throw new NotFoundError("Jadwal pembayaran tidak ditemukan.");
-  }
-
-  const projectId = schedule.purchaseOrderItem.budgetItem.projectId;
-  const access = await authorizeProjectAccess(
-    userId,
-    projectId,
-    ["ADMIN", "KEUANGAN"],
-    { mode: "write" },
-  );
-  const parsed = setCashOutPaidSchema.parse(input);
-
-  assertFieldPermissions(
-    access.effectiveRole,
-    "CashOutSchedule",
-    parsed,
-    "UPDATE",
-  );
-
-  const closedPeriodKeys = await getClosedPeriodKeys(projectId);
-
-  if (schedule.isPaid && isScheduleLocked(schedule, closedPeriodKeys)) {
-    throw new ConflictError(LOCKED_PERIOD_MESSAGE, {
-      scheduleId,
-      periodYear: schedule.periodYear,
-      periodMonth: schedule.periodMonth,
-    });
-  }
-
-  const now = new Date();
-  const currentYear = getYear(now);
-  const currentMonth = getMonth(now) + 1;
-  let targetPeriodYear = schedule.periodYear;
-  let targetPeriodMonth = schedule.periodMonth;
-
-  if (parsed.isPaid && !schedule.isPaid) {
-    // Termin belum dibayar dari bulan yang sudah ditutup: realisasi pembayaran
-    // dicatat pada periode aktif berjalan, bukan memundurkan laporan bulan lalu.
-    if (isPeriodClosed(schedule.periodYear, schedule.periodMonth, closedPeriodKeys)) {
-      if (isPeriodClosed(currentYear, currentMonth, closedPeriodKeys)) {
-        throw new ConflictError(LOCKED_PERIOD_MESSAGE, {
-          scheduleId,
-          periodYear: currentYear,
-          periodMonth: currentMonth,
-        });
-      }
-
-      targetPeriodYear = currentYear;
-      targetPeriodMonth = currentMonth;
-    }
-  }
-
-  const updated = await withTransaction(async (tx) => {
-    const result = await tx.cashOutSchedule.update({
-      where: { id: scheduleId },
-      data: {
-        isPaid: parsed.isPaid,
-        paidAt: parsed.isPaid
-          ? (schedule.paidAt ?? now)
-          : null,
-        ...(parsed.isPaid && !schedule.isPaid
-          ? {
-              periodYear: targetPeriodYear,
-              periodMonth: targetPeriodMonth,
-            }
-          : {}),
-      },
-    });
-
-    await logActivity(
-      {
-        userId,
-        action: "UPDATE",
-        entityName: "CashOutSchedule",
-        entityId: scheduleId,
-        oldValue: {
-          isPaid: schedule.isPaid,
-          paidAt: schedule.paidAt?.toISOString() ?? null,
-          periodYear: schedule.periodYear,
-          periodMonth: schedule.periodMonth,
-        },
-        newValue: {
-          isPaid: result.isPaid,
-          paidAt: result.paidAt?.toISOString() ?? null,
-          periodYear: result.periodYear,
-          periodMonth: result.periodMonth,
-          ...(targetPeriodYear !== schedule.periodYear ||
-          targetPeriodMonth !== schedule.periodMonth
-            ? { realizationShiftedToActivePeriod: true }
-            : {}),
-        },
-      },
-      tx,
-    );
-
-    return result;
-  });
-
-  return {
-    id: updated.id,
-    paymentType: updated.paymentType,
-    amount: decimalToMoneyString(updated.amount),
-    periodYear: updated.periodYear,
-    periodMonth: updated.periodMonth,
-    isPaid: updated.isPaid,
-    paidAt: updated.paidAt?.toISOString() ?? null,
-  };
 }
 
 export interface PeriodSnapshotDTO {

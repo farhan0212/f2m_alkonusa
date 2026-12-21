@@ -58,7 +58,7 @@ async function main(): Promise<void> {
       contracts: { include: { progressPlans: { orderBy: [{ periodYear: 'asc' }, { periodMonth: 'asc' }] } } },
       budgetItems: {
         orderBy: { itemCode: 'asc' },
-        include: { purchaseOrders: { include: { cashOutSchedules: true } } },
+        include: { purchaseOrders: { include: { paymentTerms: true } } },
       },
       members: true,
     },
@@ -134,12 +134,12 @@ async function main(): Promise<void> {
 
     for (const order of item.purchaseOrders) {
       totalPo = totalPo.plus(order.poValue.toString());
-      const distributed = order.cashOutSchedules.reduce(
-        (total, schedule) => total.plus(schedule.amount.toString()),
+      const distributed = order.paymentTerms.reduce(
+        (total, term) => total.plus(term.amount.toString()),
         new Decimal(0),
       );
       totalDistributed = totalDistributed.plus(distributed);
-      scheduleCount += order.cashOutSchedules.length;
+      scheduleCount += order.paymentTerms.length;
 
       if (!distributed.eq(order.poValue.toString())) {
         unbalanced += 1;
@@ -179,19 +179,15 @@ async function main(): Promise<void> {
     );
   }
 
-  const milestonesComplete = budgetItems
+  const termsComplete = budgetItems
     .flatMap((item) => item.purchaseOrders)
-    .filter((order) => order.mosTargetDate !== null)
     .every(
       (order) =>
-        order.maxApprovalDate !== null &&
-        order.maxPoDate !== null &&
-        order.dpDueDate !== null &&
-        order.giroDate !== null &&
-        order.settlementDueDate !== null,
+        order.paymentTerms.length > 0 &&
+        order.paymentTerms.every((term) => term.plannedDate !== null),
     );
 
-  record('Kelengkapan 5 milestone PO', milestonesComplete, 'seluruh PO ber-MOS memiliki 5 tanggal');
+  record('Kelengkapan rencana bayar PO', termsComplete, 'seluruh PO memiliki termin dengan tanggal rencana');
 
   summarize();
 }

@@ -2,13 +2,13 @@ import Decimal from 'decimal.js';
 
 import { percentOf, roundMoney, toDecimal, ZERO, type NumericInput } from './decimal';
 import { periodFromDate, type Period } from './period';
-import { parseCalendarDate, type DateInput } from './scheduler';
+import { parseCalendarDate, type DateInput } from './calendarDate';
 
 /**
  * Termin pembayaran PO yang fleksibel (1..n baris per PO).
  *
  * Aturan akurasi Cash Flow berdasarkan tanggal efektif kas keluar:
- * - BELUM_BAYAR  → bulan `plannedDate` (fallback jadwal MOS bila kosong).
+ * - BELUM_BAYAR  → bulan `plannedDate` (rencana bayar manual).
  * - LUNAS (TRANSFER/CASH) → bulan `paidDate`.
  * - GIRO_BEREDAR → bulan `giroDueDate` (bukan bulan penyerahan giro).
  * - LUNAS (GIRO) → bulan `paidDate`, atau `giroDueDate` bila kosong.
@@ -204,24 +204,9 @@ export function paymentTermDueDate(term: EffectiveDateCarrier): Date | null {
   return effectiveCashOutDate(term);
 }
 
-export interface CashOutScheduleViewInput {
-  id?: string | null;
-  paymentType: LegacyPaymentType;
-  dueDate?: DateInput | null;
-  periodYear: number;
-  periodMonth: number;
-  amount: NumericInput;
-  isPaid: boolean;
-}
-
 export interface PoCashOutViewInput {
   poValue: NumericInput;
   paymentTerms?: readonly PaymentTermCalcInput[] | null;
-  cashOutSchedules?: readonly CashOutScheduleViewInput[] | null;
-  dpDueDate?: DateInput | null;
-  settlementDueDate?: DateInput | null;
-  /** Fallback terakhir bila termin belum punya tanggal efektif (mis. tanggal MOS). */
-  fallbackDate?: DateInput | null;
 }
 
 export interface PoCashOutRowView {
@@ -249,53 +234,11 @@ function periodOfDate(date: Date | null): Period | null {
   return date === null ? null : periodFromDate(date);
 }
 
-function scheduleRows(input: PoCashOutViewInput): PoCashOutRowView[] {
-  const fallback = optionalDate(input.fallbackDate, 'fallbackDate');
-  const dpDueDate = optionalDate(input.dpDueDate, 'dpDueDate');
-  const settlementDueDate = optionalDate(input.settlementDueDate, 'settlementDueDate');
-
-  const schedules = [...(input.cashOutSchedules ?? [])].sort((left, right) =>
-    left.paymentType === right.paymentType ? 0 : left.paymentType === 'DP' ? -1 : 1,
-  );
-
-  return schedules.map((schedule) => {
-    const label = schedule.paymentType === 'DP' ? 'DP' : 'Pelunasan';
-    const dueDate =
-      optionalDate(schedule.dueDate, 'dueDate') ??
-      (schedule.paymentType === 'DP' ? dpDueDate : settlementDueDate) ??
-      fallback;
-
-    return {
-      source: 'SCHEDULE',
-      termId: null,
-      scheduleId: schedule.id ?? null,
-      label,
-      paymentType: schedule.paymentType,
-      amount: roundMoney(schedule.amount, 'amount'),
-      paymentMethod: null,
-      status: schedule.isPaid ? 'LUNAS' : 'BELUM_BAYAR',
-      isPaid: schedule.isPaid,
-      plannedDate: dueDate,
-      paidDate: null,
-      giroNumber: null,
-      giroDueDate: null,
-      effectiveDate: dueDate,
-      // Periode legacy dipertahankan apa adanya agar laporan lama tidak bergeser.
-      periodYear: schedule.periodYear,
-      periodMonth: schedule.periodMonth,
-      notes: null,
-    };
-  });
-}
-
 function termRows(input: PoCashOutViewInput): PoCashOutRowView[] {
-  const fallback = optionalDate(input.fallbackDate, 'fallbackDate');
-  const legacy = scheduleRows(input);
   const terms = resolvePaymentTerms(input.poValue, input.paymentTerms ?? []);
 
-  return terms.map((term, index) => {
-    const effectiveDate =
-      effectiveCashOutDate(term) ?? legacy[index]?.effectiveDate ?? fallback;
+  return terms.map((term) => {
+    const effectiveDate = effectiveCashOutDate(term);
     const period = periodOfDate(effectiveDate);
 
     return {
@@ -321,24 +264,16 @@ function termRows(input: PoCashOutViewInput): PoCashOutRowView[] {
 }
 
 export interface PoCashOutView {
-  source: 'TERM' | 'SCHEDULE';
+  source: 'TERM';
   rows: PoCashOutRowView[];
 }
 
 /**
- * Sumber tunggal pembacaan Cash Out satu PO:
- * - Bila PO memiliki `PoPaymentTerm` → baris termin (flexible).
- * - Selain itu → fallback `CashOutSchedule` hasil jadwal MOS (kompatibilitas penuh).
- *
- * `cashOutSchedules` milik PO bertermin tidak pernah dibaca agar tidak terjadi
- * double counting.
+ * Sumber tunggal pembacaan Cash Out satu PO: rencana bayar (`PoPaymentTerm`).
+ * Tidak ada lagi fallback ke jadwal MOS atau tanggal milestone.
  */
 export function resolvePoCashOutView(input: PoCashOutViewInput): PoCashOutView {
-  const hasTerms = (input.paymentTerms?.length ?? 0) > 0;
-
-  return hasTerms
-    ? { source: 'TERM', rows: termRows(input) }
-    : { source: 'SCHEDULE', rows: scheduleRows(input) };
+  return { source: 'TERM', rows: termRows(input) };
 }
 
 export interface PoCashOutPeriodAmount extends Period {

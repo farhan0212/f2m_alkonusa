@@ -474,12 +474,6 @@ function buildSummarySheet(
   );
   addInfoRow(
     worksheet,
-    'Lead-Time (hari)',
-    `Approval ${project.leadTime.approvalLeadDays} • PO ${project.leadTime.poLeadDays} • DP ${project.leadTime.dpLeadDays} • Giro ${project.leadTime.giroLeadDays}`,
-    columnCount,
-  );
-  addInfoRow(
-    worksheet,
     'Jumlah Data',
     `${project.contractCount} kontrak • ${project.divisionCount} divisi • ${project.budgetItemCount} item anggaran • ${project.purchaseOrderCount} PO`,
     columnCount,
@@ -649,7 +643,7 @@ function buildSummarySheet(
     worksheet,
     'Rekonsiliasi Cash Out (CQ)',
     null,
-    'SUM(CashOutSchedule.amount) harus sama dengan nilai PO',
+    'SUM(PoPaymentTerm.amount) harus sama dengan nilai PO',
     columnCount,
     {
       valueText: cashFlow.reconciliation.isBalanced
@@ -826,15 +820,15 @@ function buildProcurementSheet(
       'Merk',
       'Supplier',
       'Nilai PO (Rp)',
-      'DP (%)',
-      'Nominal DP (Rp)',
-      'Pelunasan (Rp)',
+      'Jumlah Termin',
+      'Total Termin (Rp)',
+      'Sudah Dibayar (Rp)',
       'Target MOS',
-      'Max Approval',
-      'Max PO',
-      'DP Due',
-      'Giro',
-      'Pelunasan Due',
+      'Termin 1',
+      'Termin 2',
+      'Termin 3',
+      'Termin 4',
+      'Termin 5',
       'Cek CQ / Selisih',
     ],
     columnCount,
@@ -985,6 +979,17 @@ function buildProcurementSheet(
             ? `Split ${poIndex + 1}/${item.purchaseOrders.length}`
             : `PO ${poIndex + 1}`;
 
+        const termTotal = purchaseOrder.paymentTerms.reduce(
+          (sum, term) => sum.plus(term.amount),
+          new Decimal(0),
+        );
+        const paidTotal = purchaseOrder.paymentTerms
+          .filter((term) => term.status === 'LUNAS')
+          .reduce((sum, term) => sum.plus(term.amount), new Decimal(0));
+        const termDates = Array.from({ length: 5 }, (_, index) =>
+          formatDateLabel(purchaseOrder.paymentTerms[index]?.plannedDate ?? null),
+        );
+
         const poRow = worksheet.addRow([
           '',
           item.divisionCode,
@@ -998,15 +1003,11 @@ function buildProcurementSheet(
           purchaseOrder.brand ?? '—',
           purchaseOrder.supplierName ?? '—',
           toMoneyNumber(purchaseOrder.poValue),
-          toPercentNumber(purchaseOrder.dpPercentage),
-          toMoneyNumber(purchaseOrder.dpAmount),
-          toMoneyNumber(purchaseOrder.settlementAmount),
+          purchaseOrder.paymentTerms.length,
+          termTotal.toNumber(),
+          paidTotal.toNumber(),
           formatDateLabel(purchaseOrder.mosTargetDate),
-          formatDateLabel(purchaseOrder.milestones.maxApprovalDate),
-          formatDateLabel(purchaseOrder.milestones.maxPoDate),
-          formatDateLabel(purchaseOrder.milestones.dpDueDate),
-          formatDateLabel(purchaseOrder.milestones.giroDate),
-          formatDateLabel(purchaseOrder.milestones.settlementDueDate),
+          ...termDates,
           purchaseOrderReconciliationText(purchaseOrder),
         ]);
 
@@ -1032,8 +1033,7 @@ function buildProcurementSheet(
         });
         styleCell(poRow.getCell(13), {
           size: 9,
-          align: 'right',
-          format: PERCENT_FORMAT,
+          align: 'center',
         });
         styleCell(poRow.getCell(14), { size: 9, align: 'right', format: MONEY_FORMAT });
         styleCell(poRow.getCell(15), { size: 9, align: 'right', format: MONEY_FORMAT });

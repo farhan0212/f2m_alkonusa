@@ -10,8 +10,12 @@ import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { apiRequest, errorMessage, fieldErrorMessage } from "@/lib/api";
 import type { ProcurementBudgetItemDTO } from "@/lib/dto";
-import { formatDate } from "@/lib/format";
 import { PoPaymentTermsEditor } from "./po-payment-terms-editor";
+import {
+  PoPaymentTermsDraftEditor,
+  emptyPaymentTermDraft,
+  type PaymentTermDraft,
+} from "./po-payment-terms-draft";
 import { sanitizeDecimalInput } from "@/lib/decimal-input";
 
 type PurchaseOrderRow = ProcurementBudgetItemDTO["purchaseOrders"][number];
@@ -48,18 +52,12 @@ export function PurchaseOrderDialog({
   const [poValue, setPoValue] = useState(
     purchaseOrder ? String(Number(purchaseOrder.poValue)) : "",
   );
-  const [dpPercentage, setDpPercentage] = useState(
-    purchaseOrder ? String(Number(purchaseOrder.dpPercentage)) : "20",
-  );
-  const [settlementTermDays, setSettlementTermDays] = useState(
-    String(purchaseOrder?.settlementTermDays ?? 30),
-  );
-  const [productionLeadDays, setProductionLeadDays] = useState(
-    String(purchaseOrder?.productionLeadDays ?? 14),
-  );
   const [mosTargetDate, setMosTargetDate] = useState(
     purchaseOrder?.mosTargetDate ?? "",
   );
+  const [draftTerms, setDraftTerms] = useState<PaymentTermDraft[]>(() => [
+    emptyPaymentTermDraft(),
+  ]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -71,12 +69,8 @@ export function PurchaseOrderDialog({
     setBrand(purchaseOrder?.brand ?? "");
     setSupplierName(purchaseOrder?.supplierName ?? "");
     setPoValue(purchaseOrder ? String(Number(purchaseOrder.poValue)) : "");
-    setDpPercentage(
-      purchaseOrder ? String(Number(purchaseOrder.dpPercentage)) : "20",
-    );
-    setSettlementTermDays(String(purchaseOrder?.settlementTermDays ?? 30));
-    setProductionLeadDays(String(purchaseOrder?.productionLeadDays ?? 14));
     setMosTargetDate(purchaseOrder?.mosTargetDate ?? "");
+    setDraftTerms(purchaseOrder ? [] : [emptyPaymentTermDraft()]);
     setError(null);
     setLoading(false);
   }, [open, purchaseOrder]);
@@ -94,11 +88,6 @@ export function PurchaseOrderDialog({
     setError(null);
 
     const cleanPoValue = sanitizeDecimalInput(poValue);
-    const cleanDp = sanitizeDecimalInput(dpPercentage) || "0";
-    const cleanSettlement =
-      settlementTermDays.trim() === "" ? 0 : Number(settlementTermDays);
-    const cleanLeadDays =
-      productionLeadDays.trim() === "" ? 0 : Number(productionLeadDays);
 
     if (canEditDetails) {
       if (!isForecast && poNumber.trim() === "") {
@@ -115,21 +104,40 @@ export function PurchaseOrderDialog({
         fail(new Error("Nilai PO harus berupa angka lebih besar dari 0."));
         return;
       }
-      if (
-        Number.isNaN(Number(cleanDp)) ||
-        Number(cleanDp) < 0 ||
-        Number(cleanDp) > 100
-      ) {
-        fail(new Error("Persentase DP harus di antara 0 sampai 100."));
-        return;
-      }
-      if (Number.isNaN(cleanSettlement) || cleanSettlement < 0) {
-        fail(new Error("Termin pelunasan (hari) tidak valid."));
-        return;
-      }
-      if (Number.isNaN(cleanLeadDays) || cleanLeadDays < 0) {
-        fail(new Error("Lead-time produksi (hari) tidak valid."));
-        return;
+
+      if (!purchaseOrder) {
+        if (draftTerms.length === 0) {
+          fail(new Error("PO wajib memiliki minimal satu termin rencana bayar."));
+          return;
+        }
+
+        for (let index = 0; index < draftTerms.length; index += 1) {
+          const term = draftTerms[index];
+          const value = sanitizeDecimalInput(term.value);
+
+          if (!term.label.trim()) {
+            fail(new Error(`Label termin baris ${index + 1} wajib diisi.`));
+            return;
+          }
+
+          if (!value || Number.isNaN(Number(value)) || Number(value) <= 0) {
+            fail(
+              new Error(
+                `Nilai termin "${term.label.trim()}" harus berupa angka lebih besar dari 0.`,
+              ),
+            );
+            return;
+          }
+
+          if (!term.plannedDate) {
+            fail(
+              new Error(
+                `Tanggal rencana bayar termin "${term.label.trim()}" wajib diisi.`,
+              ),
+            );
+            return;
+          }
+        }
       }
     }
 
@@ -144,9 +152,19 @@ export function PurchaseOrderDialog({
       payload.supplierName =
         supplierName.trim() === "" ? null : supplierName.trim();
       payload.poValue = cleanPoValue;
-      payload.dpPercentage = cleanDp;
-      payload.settlementTermDays = Math.trunc(cleanSettlement);
-      payload.productionLeadDays = Math.trunc(cleanLeadDays);
+
+      if (!purchaseOrder) {
+        payload.paymentTerms = draftTerms.map((term, index) => ({
+          label: term.label.trim(),
+          sortOrder: index,
+          ...(term.basis === "PERCENT"
+            ? { percentage: sanitizeDecimalInput(term.value) }
+            : { amount: sanitizeDecimalInput(term.value) }),
+          plannedDate: term.plannedDate,
+          paymentMethod: term.paymentMethod,
+          notes: term.notes.trim() === "" ? null : term.notes.trim(),
+        }));
+      }
     }
 
     if (canEditMos) {
@@ -172,10 +190,10 @@ export function PurchaseOrderDialog({
 
       onSaved?.(
         detailsOnly
-          ? "Target MOS berhasil diperbarui. Milestone dan jadwal pembayaran telah dihitung ulang."
+          ? "Target MOS berhasil diperbarui."
           : purchaseOrder
             ? "Item PO berhasil diperbarui."
-            : "Item PO berhasil ditambahkan.",
+            : "Item PO dan rencana bayar berhasil ditambahkan.",
       );
       onClose();
       router.refresh();
@@ -201,7 +219,7 @@ export function PurchaseOrderDialog({
       description={
         detailsOnly
           ? "Role PIC/PM Proyek hanya diizinkan mengubah tanggal target MOS."
-          : "Milestone dan jadwal cash out dihitung otomatis saat target MOS disimpan. Setelah PO tersimpan, termin pembayaran fleksibel dapat diatur pada bagian Termin Pembayaran."
+          : "Target MOS hanya penanda. Rencana bayar diisi manual per supplier dan menjadi sumber jadwal Cash Out."
       }
     >
       <form onSubmit={submit} className="space-y-4">
@@ -282,85 +300,34 @@ export function PurchaseOrderDialog({
                 required
               />
             </Field>
-            <Field
-              label="DP (%)"
-              error={fieldErrorMessage(error, "dpPercentage")}
-            >
-              <Input
-                value={dpPercentage}
-                onChange={(event) => setDpPercentage(event.target.value)}
-                inputMode="decimal"
-              />
-            </Field>
-            <Field
-              label="Termin Pelunasan (hari)"
-              error={fieldErrorMessage(error, "settlementTermDays")}
-            >
-              <Input
-                type="number"
-                min={0}
-                max={365}
-                value={settlementTermDays}
-                onChange={(event) => setSettlementTermDays(event.target.value)}
-              />
-            </Field>
-            <Field
-              label="Lead-Time Produksi (hari)"
-              error={fieldErrorMessage(error, "productionLeadDays")}
-            >
-              <Input
-                type="number"
-                min={0}
-                max={365}
-                value={productionLeadDays}
-                onChange={(event) => setProductionLeadDays(event.target.value)}
-              />
-            </Field>
           </div>
         ) : null}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field
-            label="Target MOS (tanggal material siap)"
-            hint={
-              canEditMos
-                ? "Menentukan 5 milestone backward scheduling."
-                : "Hanya role PIC/PM Proyek atau ADMIN yang dapat mengubah tanggal ini."
-            }
-            error={fieldErrorMessage(error, "mosTargetDate")}
-          >
-            <Input
-              type="date"
-              value={mosTargetDate}
-              onChange={(event) => setMosTargetDate(event.target.value)}
-              disabled={!canEditMos}
-            />
-          </Field>
-          {purchaseOrder ? (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-xs text-slate-700">
-              <p className="font-semibold text-slate-700">Milestone saat ini</p>
-              <p className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5">
-                <span>
-                  Approval:{" "}
-                  {formatDate(purchaseOrder.milestones.maxApprovalDate)}
-                </span>
-                <span>
-                  PO: {formatDate(purchaseOrder.milestones.maxPoDate)}
-                </span>
-                <span>
-                  DP: {formatDate(purchaseOrder.milestones.dpDueDate)}
-                </span>
-                <span>
-                  Giro: {formatDate(purchaseOrder.milestones.giroDate)}
-                </span>
-                <span className="col-span-2">
-                  Pelunasan:{" "}
-                  {formatDate(purchaseOrder.milestones.settlementDueDate)}
-                </span>
-              </p>
-            </div>
-          ) : null}
-        </div>
+        <Field
+          label="Target MOS (tanggal material siap)"
+          hint={
+            canEditMos
+              ? "Penanda target material. Tidak menghitung milestone atau rencana bayar."
+              : "Hanya role PIC/PM Proyek atau ADMIN yang dapat mengubah tanggal ini."
+          }
+          error={fieldErrorMessage(error, "mosTargetDate")}
+        >
+          <Input
+            type="date"
+            value={mosTargetDate}
+            onChange={(event) => setMosTargetDate(event.target.value)}
+            disabled={!canEditMos}
+          />
+        </Field>
+
+        {!purchaseOrder && canEditDetails ? (
+          <PoPaymentTermsDraftEditor
+            terms={draftTerms}
+            poValue={poValue}
+            onChange={setDraftTerms}
+            disabled={loading}
+          />
+        ) : null}
 
         {purchaseOrder && canEditDetails ? (
           <PoPaymentTermsEditor
@@ -371,8 +338,9 @@ export function PurchaseOrderDialog({
         ) : null}
 
         {purchaseOrder?.heldSchedules.held ? (
-          <Alert tone="warning" title="Jadwal pembayaran ditahan">
-            {purchaseOrder.heldSchedules.reason ?? "Target MOS belum diisi."}{" "}
+          <Alert tone="warning" title="Sebagian termin belum masuk jadwal">
+            {purchaseOrder.heldSchedules.reason ??
+              "Tanggal efektif termin belum diisi."}{" "}
             Nominal tertahan: {purchaseOrder.heldSchedules.unassignedAmount}
           </Alert>
         ) : null}

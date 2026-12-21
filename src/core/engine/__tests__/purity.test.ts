@@ -16,13 +16,13 @@ describe('Pure Calculation Engine — isolasi framework', () => {
     expect(sourceFiles).toEqual(
       expect.arrayContaining([
         'cashInCalculator.ts',
-        'cashOutDistributor.ts',
+        'calendarDate.ts',
         'decimal.ts',
         'index.ts',
         'liquidityEngine.ts',
+        'paymentTerms.ts',
         'period.ts',
         'poSplitter.ts',
-        'scheduler.ts',
       ]),
     );
   });

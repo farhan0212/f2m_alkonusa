@@ -2,7 +2,6 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { addMonths, differenceInCalendarMonths } from 'date-fns';
 import { Plus, Trash2 } from 'lucide-react';
 
 import { Alert } from '@/components/ui/alert';
@@ -68,45 +67,6 @@ function newKey(): string {
   return `new-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function parseIsoDate(value: string): Date | null {
-  if (!value) return null;
-  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
-  if (!year || !month || !day) return null;
-  return new Date(year, month - 1, day);
-}
-
-function toIsoDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-/**
- * Tanggal termin ke-`index` (1..count) pada rentang `start`–`end`.
- * Termin terakhir selalu tepat di `end`; sisanya dibagi rata per bulan.
- */
-function interpolateDate(
-  startIso: string,
-  endIso: string,
-  index: number,
-  count: number,
-): string {
-  const start = parseIsoDate(startIso);
-  const end = parseIsoDate(endIso);
-
-  if (!start || !end) return '';
-  if (index >= count || end.getTime() <= start.getTime()) return toIsoDate(end);
-
-  const months = differenceInCalendarMonths(end, start);
-  if (months <= 0) return toIsoDate(end);
-
-  const offset = Math.max(1, Math.round((months * index) / count));
-  const candidate = addMonths(start, offset);
-
-  return toIsoDate(candidate.getTime() >= end.getTime() ? end : candidate);
-}
-
 function newDraftTerm(overrides: Partial<DraftTerm> = {}): DraftTerm {
   return {
     key: newKey(),
@@ -140,88 +100,39 @@ export function PoPaymentTermsEditor({
     purchaseOrder.paymentTerms.map(toDraft),
   );
   const [saving, setSaving] = useState(false);
-  const [clearing, setClearing] = useState(false);
   const [installmentCount, setInstallmentCount] = useState(2);
   const [error, setError] = useState<string | null>(null);
 
-  const busy = saving || clearing;
+  const busy = saving;
 
-  const mosDpDate = purchaseOrder.milestones.dpDueDate ?? purchaseOrder.mosTargetDate ?? '';
-  const mosSettlementDate =
-    purchaseOrder.milestones.settlementDueDate ?? purchaseOrder.mosTargetDate ?? '';
-
-  const dpPercentage = (() => {
-    const dp = Number(purchaseOrder.dpPercentage);
-    return Number.isFinite(dp) && dp > 0 && dp < 100 ? dp : 0;
-  })();
-
-  /** Termin awal: DP + sisa, tanggal terisi otomatis dari jadwal MOS. */
+  /** Termin awal: satu baris 100% dengan tanggal manual. */
   const activateTerms = () => {
-    const remainder = Math.round((100 - dpPercentage) * 100) / 100;
-
     setError(null);
-    setDrafts(
-      dpPercentage > 0
-        ? [
-            newDraftTerm({
-              label: 'DP',
-              basis: 'PERCENT',
-              value: String(dpPercentage),
-              plannedDate: mosDpDate,
-            }),
-            newDraftTerm({
-              label: 'Pelunasan',
-              basis: 'PERCENT',
-              value: String(remainder),
-              plannedDate: mosSettlementDate,
-            }),
-          ]
-        : [
-            newDraftTerm({
-              label: 'Pelunasan',
-              basis: 'PERCENT',
-              value: '100',
-              plannedDate: mosSettlementDate,
-            }),
-          ],
-    );
+    setDrafts([
+      newDraftTerm({ label: 'Termin 1', basis: 'PERCENT', value: '100' }),
+    ]);
   };
 
   /**
-   * Bagi sisa (setelah DP) menjadi N termin merata. Persentase dibulatkan
-   * 2 desimal dan selisihnya diserap termin terakhir; tanggal diinterpolasi
-   * dari tanggal DP MOS sampai pelunasan MOS.
+   * Bagi 100% menjadi N termin merata. Persentase dibulatkan 2 desimal dan
+   * selisihnya diserap termin terakhir; seluruh tanggal tetap diisi manual.
    */
   const distributeRemainder = () => {
     const count = installmentCount;
-    const remainder = Math.round((100 - dpPercentage) * 100) / 100;
-    const base = Math.floor((remainder / count) * 100) / 100;
-    const last = Math.round((remainder - base * (count - 1)) * 100) / 100;
-    const startDate = mosDpDate || mosSettlementDate;
-
-    const dpRow =
-      dpPercentage > 0
-        ? newDraftTerm({
-            label: 'DP',
-            basis: 'PERCENT',
-            value: String(dpPercentage),
-            plannedDate: startDate,
-          })
-        : null;
-
-    const rows = Array.from({ length: count }, (_, index) => {
-      const isLast = index === count - 1;
-
-      return newDraftTerm({
-        label: count === 1 ? 'Pelunasan' : `Termin ${index + 1}`,
-        basis: 'PERCENT',
-        value: String(isLast ? last : base),
-        plannedDate: interpolateDate(startDate, mosSettlementDate, index + 1, count),
-      });
-    });
+    const base = Math.floor((100 / count) * 100) / 100;
+    const last = Math.round((100 - base * (count - 1)) * 100) / 100;
 
     setError(null);
-    setDrafts(dpRow ? [dpRow, ...rows] : rows);
+    setDrafts(
+      Array.from({ length: count }, (_, index) =>
+        newDraftTerm({
+          label: `Termin ${index + 1}`,
+          basis: 'PERCENT',
+          value: String(index === count - 1 ? last : base),
+          plannedDate: '',
+        }),
+      ),
+    );
   };
 
   const updateDraft = (key: string, patch: Partial<DraftTerm>) => {
@@ -240,7 +151,7 @@ export function PoPaymentTermsEditor({
     }
 
     if (drafts.length === 0) {
-      setError('Tambahkan minimal satu termin atau gunakan "Hapus Semua Termin" untuk kembali ke jadwal MOS.');
+      setError('PO wajib memiliki minimal satu termin rencana bayar.');
       return;
     }
 
@@ -255,6 +166,14 @@ export function PoPaymentTermsEditor({
 
       if (!value || Number.isNaN(Number(value)) || Number(value) <= 0) {
         setError(`Nilai termin "${draft.label.trim()}" harus berupa angka lebih besar dari 0.`);
+        return;
+      }
+
+      if (
+        (draft.status === undefined || draft.status === 'BELUM_BAYAR') &&
+        !draft.plannedDate
+      ) {
+        setError(`Tanggal rencana bayar termin "${draft.label.trim()}" wajib diisi.`);
         return;
       }
     }
@@ -297,52 +216,20 @@ export function PoPaymentTermsEditor({
     }
   };
 
-  const clearTerms = async () => {
-    if (busy) {
-      return;
-    }
-
-    if (
-      !window.confirm(
-        'Hapus seluruh termin fleksibel PO ini dan kembalikan ke jadwal pembayaran MOS otomatis?',
-      )
-    ) {
-      return;
-    }
-
-    setError(null);
-    setClearing(true);
-
-    try {
-      await apiRequest(`/api/projects/${projectId}/procurement/${purchaseOrder.id}/terms`, {
-        method: 'PUT',
-        body: JSON.stringify({ terms: [] }),
-      });
-
-      setDrafts([]);
-      onSaved?.('Termin fleksibel dihapus. Jadwal MOS otomatis digunakan kembali.');
-      router.refresh();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setClearing(false);
-    }
-  };
-
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-sm font-semibold text-slate-900">Termin Pembayaran Fleksibel</p>
+          <p className="text-sm font-semibold text-slate-900">Rencana Bayar PO</p>
           <p className="mt-0.5 text-xs leading-relaxed text-slate-600">
-            Tentukan 1 atau lebih termin dengan persentase/nominal dan tanggal rencana.
-            Tanggal terisi otomatis dari jadwal MOS saat termin diaktifkan dan tetap bisa
-            diubah. Bila tanggal rencana kosong, sistem memakai fallback jadwal MOS. Total
-            nominal direkonsiliasi otomatis agar sama dengan nilai PO (CQ = 0).
+            Tentukan 1 atau lebih termin dengan persentase/nominal dan tanggal
+            rencana bayar manual sesuai kesepakatan supplier. Target MOS tidak
+            dipakai untuk menghitung tanggal termin. Total nominal direkonsiliasi
+            otomatis agar sama dengan nilai PO (CQ = 0).
           </p>
         </div>
-        <Badge tone={drafts.length > 0 ? 'violet' : 'neutral'}>
-          {drafts.length > 0 ? `${drafts.length} termin` : 'Jadwal MOS otomatis'}
+        <Badge tone={drafts.length > 0 ? 'violet' : 'danger'}>
+          {drafts.length > 0 ? `${drafts.length} termin` : 'Belum ada termin'}
         </Badge>
       </div>
 
@@ -354,9 +241,8 @@ export function PoPaymentTermsEditor({
 
       {drafts.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 bg-white p-3 text-center">
-          <p className="text-xs text-slate-600">
-            PO ini belum memiliki termin fleksibel sehingga memakai jadwal DP/Pelunasan dari
-            milestone MOS.
+          <p className="text-xs text-rose-700">
+            PO ini belum memiliki rencana bayar. Tambahkan minimal satu termin.
           </p>
           <Button
             type="button"
@@ -367,7 +253,7 @@ export function PoPaymentTermsEditor({
             disabled={busy}
             leadingIcon={<Plus aria-hidden className="size-4" />}
           >
-            Aktifkan Termin Fleksibel
+            Tambah Termin
           </Button>
         </div>
       ) : (
@@ -499,7 +385,7 @@ export function PoPaymentTermsEditor({
           ))}
 
           <div className="flex flex-wrap items-end gap-2 rounded-lg border border-dashed border-slate-300 bg-white p-2.5">
-            <Field label="Bagi sisa menjadi" className="w-32">
+            <Field label="Bagi 100% menjadi" className="w-32">
               <Select
                 value={String(installmentCount)}
                 onChange={(event) => setInstallmentCount(Number(event.target.value))}
@@ -516,8 +402,8 @@ export function PoPaymentTermsEditor({
               Bagi Rata
             </Button>
             <p className="min-w-0 flex-1 text-xs text-slate-500">
-              Sisa setelah DP dibagi merata, tanggal mengikuti MOS (DP {mosDpDate || '—'} s.d.
-              pelunasan {mosSettlementDate || '—'}).
+              Persentase dibagi merata; tanggal rencana bayar tetap diisi manual
+              per termin.
             </p>
           </div>
 
@@ -536,21 +422,8 @@ export function PoPaymentTermsEditor({
               <Button
                 type="button"
                 size="sm"
-                variant="ghost"
-                className="text-rose-700 hover:bg-rose-50"
-                onClick={() => void clearTerms()}
-                loading={clearing}
-                disabled={saving}
-                leadingIcon={<Trash2 aria-hidden className="size-4" />}
-              >
-                Hapus Semua Termin
-              </Button>
-              <Button
-                type="button"
-                size="sm"
                 onClick={() => void saveTerms()}
                 loading={saving}
-                disabled={clearing}
               >
                 Simpan Termin
               </Button>

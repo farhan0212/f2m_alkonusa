@@ -1,7 +1,6 @@
 import Decimal from 'decimal.js';
 
 import {
-  assertPercentageRange,
   HUNDRED,
   roundMoney,
   roundPercent,
@@ -9,54 +8,15 @@ import {
   type NumericInput,
 } from './decimal';
 
-/** Hasil pemecahan nominal satu PO menjadi DP dan Pelunasan. */
-export interface PoSplitResult {
-  poValue: Decimal;
-  dpPercentage: Decimal;
-  dpAmount: Decimal;
-  settlementAmount: Decimal;
-}
-
-export interface PoSplitInput {
-  poValue: NumericInput;
-  /** Persentase DP vendor (0–100). Wajib eksplisit agar tidak salah konfigurasi. */
-  dpPercentage: NumericInput;
-}
-
 function assertNonNegativeMoney(value: Decimal, field: string): void {
   if (value.isNegative()) {
     throw new RangeError(`Nilai ${field} tidak boleh negatif.`);
   }
 }
 
-/**
- * Pecah nilai PO menjadi DP dan Pelunasan.
- *
- * - dpAmount         = ROUND(poValue × dpPercentage / 100, 2)
- * - settlementAmount = poValue − dpAmount
- *
- * Pelunasan menyerap seluruh selisih pembulatan sehingga
- * `dpAmount + settlementAmount` SELALU sama persis dengan `poValue`.
- */
-export function splitPurchaseOrder(input: PoSplitInput): PoSplitResult {
-  const poValue = roundMoney(input.poValue, 'poValue');
-  assertNonNegativeMoney(poValue, 'poValue');
-
-  const dpPercentage = roundPercent(
-    assertPercentageRange(input.dpPercentage, 'dpPercentage'),
-    'dpPercentage',
-  );
-
-  const dpAmount = roundMoney(poValue.mul(dpPercentage).div(HUNDRED), 'dpAmount');
-  const settlementAmount = poValue.minus(dpAmount);
-
-  return { poValue, dpPercentage, dpAmount, settlementAmount };
-}
-
 export interface PoAllocation {
   poValue: NumericInput;
   isForecast?: boolean;
-  dpPercentage?: NumericInput | null;
 }
 
 export interface BudgetVsPoAggregate {
@@ -64,8 +24,6 @@ export interface BudgetVsPoAggregate {
   totalPoValue: Decimal;
   actualPoValue: Decimal;
   forecastPoValue: Decimal;
-  totalDpAmount: Decimal;
-  totalSettlementAmount: Decimal;
   /** variance = pbBudgetValue − SUM(poValue). Negatif berarti over budget. */
   variance: Decimal;
   /** Persentase deviasi terhadap PB (4 desimal), `null` bila PB = 0. */
@@ -94,8 +52,6 @@ export function aggregateBudgetVsPo(input: BudgetVsPoInput): BudgetVsPoAggregate
   let totalPoValue = ZERO;
   let actualPoValue = ZERO;
   let forecastPoValue = ZERO;
-  let totalDpAmount = ZERO;
-  let totalSettlementAmount = ZERO;
   let actualPoCount = 0;
   let forecastPoCount = 0;
 
@@ -112,21 +68,11 @@ export function aggregateBudgetVsPo(input: BudgetVsPoInput): BudgetVsPoAggregate
       forecastPoValue = forecastPoValue.plus(poValue);
       forecastPoCount += 1;
     }
-
-    if (order.dpPercentage !== null && order.dpPercentage !== undefined) {
-      const split = splitPurchaseOrder({ poValue, dpPercentage: order.dpPercentage });
-      totalDpAmount = totalDpAmount.plus(split.dpAmount);
-      totalSettlementAmount = totalSettlementAmount.plus(split.settlementAmount);
-    } else {
-      totalSettlementAmount = totalSettlementAmount.plus(poValue);
-    }
   }
 
   totalPoValue = roundMoney(totalPoValue);
   actualPoValue = roundMoney(actualPoValue);
   forecastPoValue = roundMoney(forecastPoValue);
-  totalDpAmount = roundMoney(totalDpAmount);
-  totalSettlementAmount = roundMoney(totalSettlementAmount);
 
   const variance = roundMoney(pbBudgetValue.minus(totalPoValue));
   const variancePercentage = pbBudgetValue.isZero()
@@ -138,8 +84,6 @@ export function aggregateBudgetVsPo(input: BudgetVsPoInput): BudgetVsPoAggregate
     totalPoValue,
     actualPoValue,
     forecastPoValue,
-    totalDpAmount,
-    totalSettlementAmount,
     variance,
     variancePercentage,
     isOverBudget: variance.isNegative(),

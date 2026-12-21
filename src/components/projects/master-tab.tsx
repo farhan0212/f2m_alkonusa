@@ -33,10 +33,6 @@ interface IdentityForm {
   startMonth: string;
   endYear: string;
   endMonth: string;
-  approvalLeadDays: string;
-  poLeadDays: string;
-  dpLeadDays: string;
-  giroLeadDays: string;
 }
 
 function identityFromProject(project: ProjectDetailDTO): IdentityForm {
@@ -50,10 +46,6 @@ function identityFromProject(project: ProjectDetailDTO): IdentityForm {
     startMonth: String(project.cashFlow.startMonth),
     endYear: String(project.cashFlow.endYear),
     endMonth: String(project.cashFlow.endMonth),
-    approvalLeadDays: String(project.leadTime.approvalLeadDays),
-    poLeadDays: String(project.leadTime.poLeadDays),
-    dpLeadDays: String(project.leadTime.dpLeadDays),
-    giroLeadDays: String(project.leadTime.giroLeadDays),
   };
 }
 
@@ -111,16 +103,10 @@ export function MasterTab({
             cashFlowEndYear: Number(form.endYear),
             cashFlowEndMonth: Number(form.endMonth),
           },
-          leadTimes: {
-            approvalLeadDays: Number(form.approvalLeadDays),
-            poLeadDays: Number(form.poLeadDays),
-            dpLeadDays: Number(form.dpLeadDays),
-            giroLeadDays: Number(form.giroLeadDays),
-          },
         }),
       });
 
-      notify('success', 'Master proyek & lead-time tersimpan. Milestone dan jadwal PO diregenerasi.');
+      notify('success', 'Master proyek berhasil disimpan.');
       router.refresh();
     } catch (error) {
       notify('danger', errorMessage(error));
@@ -182,7 +168,7 @@ export function MasterTab({
             title="Identitas Proyek"
             description={
               isAdmin
-                ? 'Perubahan lead-time otomatis memicu regenerasi milestone dan jadwal cash out.'
+                ? 'Master proyek mengatur identitas dan rentang periode cash flow.'
                 : 'Hanya ADMIN yang dapat mengubah master proyek.'
             }
             action={
@@ -291,54 +277,6 @@ export function MasterTab({
                         ))}
                       </Select>
                     </div>
-                  </Field>
-                </div>
-              </div>
-
-              <div>
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
-                  Lead-Time Backward Scheduling (hari)
-                </p>
-                <div className="grid gap-3 sm:grid-cols-4">
-                  <Field label="Approval">
-                    <Input
-                      type="number"
-                      min={0}
-                      max={365}
-                      value={form.approvalLeadDays}
-                      onChange={(event) => update('approvalLeadDays', event.target.value)}
-                      disabled={!isAdmin}
-                    />
-                  </Field>
-                  <Field label="Pengadaan PO">
-                    <Input
-                      type="number"
-                      min={0}
-                      max={365}
-                      value={form.poLeadDays}
-                      onChange={(event) => update('poLeadDays', event.target.value)}
-                      disabled={!isAdmin}
-                    />
-                  </Field>
-                  <Field label="Pembayaran DP">
-                    <Input
-                      type="number"
-                      min={0}
-                      max={365}
-                      value={form.dpLeadDays}
-                      onChange={(event) => update('dpLeadDays', event.target.value)}
-                      disabled={!isAdmin}
-                    />
-                  </Field>
-                  <Field label="Penerbitan Giro">
-                    <Input
-                      type="number"
-                      min={0}
-                      max={365}
-                      value={form.giroLeadDays}
-                      onChange={(event) => update('giroLeadDays', event.target.value)}
-                      disabled={!isAdmin}
-                    />
                   </Field>
                 </div>
               </div>

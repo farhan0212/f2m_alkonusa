@@ -19,7 +19,6 @@ export type {
   ProcurementBudgetItemDTO,
   ProcurementMatrixDTO,
   PurchaseOrderDTO,
-  PurchaseOrderScheduleDTO,
   UpsertPurchaseOrderResult,
 } from '@/server/services';
 

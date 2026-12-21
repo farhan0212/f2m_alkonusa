@@ -309,7 +309,7 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
               <div className="p-3">
                 <EmptyState
                   title="Belum ada pengingat jatuh tempo"
-                  description="Notifikasi muncul otomatis saat tagihan DP atau pelunasan PO terlambat 14 hari atau lebih."
+                  description="Notifikasi muncul otomatis saat termin rencana bayar PO atau tagihan kontrak terlambat."
                 />
               </div>
             ) : (
@@ -337,7 +337,7 @@ export function NotificationBell({ role, userId }: { role: Role; userId: string 
                             {notification.projectName} ·{' '}
                             {notification.kind === 'BILLING_DUE'
                               ? `Tagihan ${notification.invoiceNumber ?? 'tanpa nomor'}`
-                              : `${notification.poNumber ?? 'Tanpa No. PO'} · ${installmentLabel(notification.installmentType)}`}
+                              : `${notification.poNumber ?? 'Tanpa No. PO'} · ${notification.termLabel ?? installmentLabel(notification.installmentType)}`}
                           </span>
                           <span className="mt-0.5 block text-xs text-rose-700">
                             Lewat {notification.daysOverdue} hari · jatuh tempo{' '}

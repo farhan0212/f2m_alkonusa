@@ -31,10 +31,6 @@ interface FormState {
   startMonth: string;
   endYear: string;
   endMonth: string;
-  approvalLeadDays: string;
-  poLeadDays: string;
-  dpLeadDays: string;
-  giroLeadDays: string;
   contractName: string;
   contractValue: string;
   dpPercentage: string;
@@ -59,10 +55,6 @@ function initialState(): FormState {
     startMonth: '1',
     endYear: String(year + 1),
     endMonth: '12',
-    approvalLeadDays: '20',
-    poLeadDays: '18',
-    dpLeadDays: '15',
-    giroLeadDays: '2',
     contractName: 'Kontrak Utama',
     contractValue: '',
     dpPercentage: '20',
@@ -114,12 +106,6 @@ export function NewProjectDialog({
           cashFlowStartMonth: Number(form.startMonth),
           cashFlowEndYear: Number(form.endYear),
           cashFlowEndMonth: Number(form.endMonth),
-          leadTimes: {
-            approvalLeadDays: Number(form.approvalLeadDays),
-            poLeadDays: Number(form.poLeadDays),
-            dpLeadDays: Number(form.dpLeadDays),
-            giroLeadDays: Number(form.giroLeadDays),
-          },
           contracts: [
             {
               type: 'UTAMA',
@@ -258,40 +244,6 @@ export function NewProjectDialog({
                   ))}
                 </Select>
               </div>
-            </Field>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-4">
-            <Field label="Approval (hari)">
-              <Input
-                type="number"
-                min={0}
-                value={form.approvalLeadDays}
-                onChange={(event) => update('approvalLeadDays', event.target.value)}
-              />
-            </Field>
-            <Field label="PO (hari)">
-              <Input
-                type="number"
-                min={0}
-                value={form.poLeadDays}
-                onChange={(event) => update('poLeadDays', event.target.value)}
-              />
-            </Field>
-            <Field label="DP (hari)">
-              <Input
-                type="number"
-                min={0}
-                value={form.dpLeadDays}
-                onChange={(event) => update('dpLeadDays', event.target.value)}
-              />
-            </Field>
-            <Field label="Giro (hari)">
-              <Input
-                type="number"
-                min={0}
-                value={form.giroLeadDays}
-                onChange={(event) => update('giroLeadDays', event.target.value)}
-              />
             </Field>
           </div>
         </section>

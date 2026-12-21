@@ -1,17 +1,15 @@
 import { PrismaClient, type SystemRole } from '@prisma/client';
 import { compare, hash } from 'bcryptjs';
 import Decimal from 'decimal.js';
-import { format } from 'date-fns';
+import { addDays } from 'date-fns';
 
 import {
   calculateLiquidityMatrix,
   calculatePortfolioCashIn,
   calculateProgressDeltas,
-  distributeCashOut,
+  periodFromDate,
   reconcileCashOutBatch,
-  rebalanceCashOutRows,
   toCashInPeriodAmounts,
-  type LeadTimeSettings,
 } from '../src/core/engine/index';
 
 const prisma = new PrismaClient();
@@ -30,13 +28,6 @@ function resolveBcryptCost(): number {
 
   return Number.isInteger(parsed) && parsed >= 8 && parsed <= 15 ? parsed : 10;
 }
-
-const LEAD_TIMES: LeadTimeSettings = {
-  approvalLeadDays: 20,
-  poLeadDays: 18,
-  dpLeadDays: 15,
-  giroLeadDays: 2,
-};
 
 interface DemoUser {
   username: string;
@@ -105,9 +96,8 @@ interface SeedPurchaseOrder {
   brand: string | null;
   supplierName: string | null;
   poValue: string;
+  /** Hanya untuk data demo: membagi termin awal menjadi DP dan pelunasan. */
   dpPercentage: string;
-  settlementTermDays: number;
-  productionLeadDays: number;
   mosTargetDate: string | null;
 }
 
@@ -139,8 +129,6 @@ const BUDGET_ITEMS: readonly SeedBudgetItem[] = [
         supplierName: 'PT. Mitra Konstruksi Papua',
         poValue: '845500000.00',
         dpPercentage: '20.00',
-        settlementTermDays: 30,
-        productionLeadDays: 14,
         mosTargetDate: '2026-06-15',
       },
     ],
@@ -161,8 +149,6 @@ const BUDGET_ITEMS: readonly SeedBudgetItem[] = [
         supplierName: 'PT. Baja Nusantara',
         poValue: '750000000.00',
         dpPercentage: '20.00',
-        settlementTermDays: 45,
-        productionLeadDays: 21,
         mosTargetDate: '2026-07-20',
       },
       {
@@ -172,8 +158,6 @@ const BUDGET_ITEMS: readonly SeedBudgetItem[] = [
         supplierName: 'CV. Sumber Logam',
         poValue: '450000000.00',
         dpPercentage: '15.00',
-        settlementTermDays: 30,
-        productionLeadDays: 18,
         mosTargetDate: '2026-08-05',
       },
     ],
@@ -194,8 +178,6 @@ const BUDGET_ITEMS: readonly SeedBudgetItem[] = [
         supplierName: 'PT. Kaca Prima',
         poValue: '1234567890.00',
         dpPercentage: '20.00',
-        settlementTermDays: 30,
-        productionLeadDays: 30,
         mosTargetDate: '2026-11-10',
       },
     ],
@@ -216,8 +198,6 @@ const BUDGET_ITEMS: readonly SeedBudgetItem[] = [
         supplierName: 'PT. Dingin Sejahtera',
         poValue: '4475852120.00',
         dpPercentage: '30.00',
-        settlementTermDays: 60,
-        productionLeadDays: 45,
         mosTargetDate: '2027-02-15',
       },
     ],
@@ -238,8 +218,6 @@ const BUDGET_ITEMS: readonly SeedBudgetItem[] = [
         supplierName: 'PT. Proteksi Api',
         poValue: '756881000.00',
         dpPercentage: '20.00',
-        settlementTermDays: 30,
-        productionLeadDays: 25,
         mosTargetDate: '2027-04-10',
       },
     ],
@@ -290,14 +268,6 @@ function dateOnly(value: string): Date {
 
 function optionalDateOnly(value: string | null): Date | null {
   return value === null ? null : dateOnly(value);
-}
-
-function milestoneDate(value: Date | null): Date | null {
-  return value === null ? null : dateOnly(format(value, 'yyyy-MM-dd'));
-}
-
-function money(value: Decimal | string): string {
-  return new Decimal(value).toFixed(2);
 }
 
 /**
@@ -405,10 +375,6 @@ async function main(): Promise<void> {
           cashFlowStartMonth: 1,
           cashFlowEndYear: 2027,
           cashFlowEndMonth: 12,
-          approvalLeadDays: LEAD_TIMES.approvalLeadDays,
-          poLeadDays: LEAD_TIMES.poLeadDays,
-          dpLeadDays: LEAD_TIMES.dpLeadDays,
-          giroLeadDays: LEAD_TIMES.giroLeadDays,
         },
         update: {
           name: 'Fairfield Merauke - Sampel',
@@ -420,10 +386,6 @@ async function main(): Promise<void> {
           cashFlowStartMonth: 1,
           cashFlowEndYear: 2027,
           cashFlowEndMonth: 12,
-          approvalLeadDays: LEAD_TIMES.approvalLeadDays,
-          poLeadDays: LEAD_TIMES.poLeadDays,
-          dpLeadDays: LEAD_TIMES.dpLeadDays,
-          giroLeadDays: LEAD_TIMES.giroLeadDays,
         },
       });
 
@@ -541,21 +503,6 @@ async function main(): Promise<void> {
         });
 
         for (const order of item.purchaseOrders) {
-          const distribution = distributeCashOut({
-            poValue: order.poValue,
-            dpPercentage: order.dpPercentage,
-            mosTargetDate: order.mosTargetDate,
-            productionLeadDays: order.productionLeadDays,
-            settlementTermDays: order.settlementTermDays,
-            leadTimes: LEAD_TIMES,
-          });
-
-          const rebalanced = rebalanceCashOutRows(distribution.rows, distribution.split.poValue);
-
-          if (rebalanced.rows.some((row) => row.periodYear === null || row.periodMonth === null)) {
-            throw new Error(`Jadwal PO ${order.poNumber ?? item.itemCode} tidak memiliki periode.`);
-          }
-
           const purchaseOrder = await tx.purchaseOrderItem.create({
             data: {
               budgetItemId: budgetItem.id,
@@ -564,33 +511,60 @@ async function main(): Promise<void> {
               brand: order.brand,
               supplierName: order.supplierName,
               poValue: order.poValue,
-              dpPercentage: order.dpPercentage,
-              settlementTermDays: order.settlementTermDays,
-              productionLeadDays: order.productionLeadDays,
               mosTargetDate: optionalDateOnly(order.mosTargetDate),
-              maxApprovalDate: milestoneDate(distribution.milestones.maxApprovalDate),
-              maxPoDate: milestoneDate(distribution.milestones.maxPoDate),
-              dpDueDate: milestoneDate(distribution.milestones.dpDueDate),
-              giroDate: milestoneDate(distribution.milestones.giroDate),
-              settlementDueDate: milestoneDate(distribution.milestones.settlementDueDate),
             },
           });
 
           purchaseOrderIds.push(purchaseOrder.id);
 
-          await tx.cashOutSchedule.createMany({
-            data: rebalanced.rows.map((row) => ({
+          const poValue = new Decimal(order.poValue);
+          const dpPercent = new Decimal(order.dpPercentage);
+          const dpAmount = poValue.mul(dpPercent).div(100).toDecimalPlaces(2);
+          const settlementAmount = poValue.minus(dpAmount);
+          const baseDate = optionalDateOnly(order.mosTargetDate) ?? dateOnly('2026-06-30');
+          const terms: Array<{
+            label: string;
+            percentage: string;
+            amount: string;
+            plannedDate: Date;
+          }> = [];
+
+          if (dpAmount.gt(0)) {
+            terms.push({
+              label: 'DP',
+              percentage: dpPercent.toFixed(4),
+              amount: dpAmount.toFixed(2),
+              plannedDate: baseDate,
+            });
+          }
+
+          if (settlementAmount.gt(0)) {
+            terms.push({
+              label: 'Pelunasan',
+              percentage: new Decimal(100).minus(dpPercent).toFixed(4),
+              amount: settlementAmount.toFixed(2),
+              plannedDate: addDays(baseDate, 30),
+            });
+          }
+
+          if (terms.length === 0) {
+            throw new Error(`PO ${order.poNumber ?? item.itemCode} tidak memiliki termin.`);
+          }
+
+          await tx.poPaymentTerm.createMany({
+            data: terms.map((term, index) => ({
               purchaseOrderItemId: purchaseOrder.id,
-              paymentType: row.paymentType,
-              dueDate: row.dueDate === null ? null : milestoneDate(row.dueDate),
-              periodYear: row.periodYear as number,
-              periodMonth: row.periodMonth as number,
-              amount: money(row.amount),
-              isPaid: false,
+              sortOrder: index,
+              label: term.label,
+              percentage: term.percentage,
+              amount: term.amount,
+              plannedDate: term.plannedDate,
+              paymentMethod: 'TRANSFER',
+              status: 'BELUM_BAYAR',
             })),
           });
 
-          scheduleCount += rebalanced.rows.length;
+          scheduleCount += terms.length;
         }
       }
 
@@ -622,15 +596,15 @@ async function main(): Promise<void> {
       // 9. Validasi rekonsiliasi CQ = 0 sebelum commit
       const orders = await tx.purchaseOrderItem.findMany({
         where: { budgetItem: { projectId: project.id } },
-        include: { cashOutSchedules: true },
+        include: { paymentTerms: true },
       });
 
       const reconciliation = reconcileCashOutBatch(
         orders.map((order) => ({
           purchaseOrderItemId: order.id,
           poValue: order.poValue.toString(),
-          schedules: order.cashOutSchedules.map((schedule) => ({
-            amount: schedule.amount.toString(),
+          schedules: order.paymentTerms.map((term) => ({
+            amount: term.amount.toString(),
           })),
         })),
       );
@@ -661,7 +635,7 @@ async function main(): Promise<void> {
     where: { id: seeded.projectId },
     include: {
       contracts: { include: { progressPlans: true } },
-      budgetItems: { include: { purchaseOrders: { include: { cashOutSchedules: true } } } },
+      budgetItems: { include: { purchaseOrders: { include: { paymentTerms: true } } } },
     },
   });
 
@@ -685,11 +659,21 @@ async function main(): Promise<void> {
   const cashIn = calculatePortfolioCashIn(contractsForEngine);
   const cashOutRows = project.budgetItems.flatMap((item) =>
     item.purchaseOrders.flatMap((order) =>
-      order.cashOutSchedules.map((schedule) => ({
-        periodYear: schedule.periodYear,
-        periodMonth: schedule.periodMonth,
-        amount: schedule.amount.toString(),
-      })),
+      order.paymentTerms.flatMap((term) => {
+        if (!term.plannedDate) {
+          return [];
+        }
+
+        const period = periodFromDate(term.plannedDate);
+
+        return [
+          {
+            periodYear: period.periodYear,
+            periodMonth: period.periodMonth,
+            amount: term.amount.toString(),
+          },
+        ];
+      }),
     ),
   );
 

@@ -3,8 +3,6 @@ import { ValidationError, toErrorResponse } from '@/server/errors';
 import {
   deleteProject,
   getProjectDetail,
-  regenerateProjectCashOut,
-  updateLeadTimeConfig,
   updateProject,
   upsertContract,
 } from '@/server/services';
@@ -12,7 +10,6 @@ import type { ContractUpsertInput, ProjectUpdateInput } from '@/server/validatio
 
 interface PatchBody {
   project?: Record<string, unknown> | null;
-  leadTimes?: unknown;
   contracts?: unknown;
 }
 
@@ -35,8 +32,7 @@ export async function GET(
 
 /**
  * PATCH /api/projects/[id] — pembaruan gabungan:
- * `{ project?: {...}, leadTimes?: {...}, contracts?: [...] }`.
- * Perubahan lead-time otomatis memicu regenerasi milestone & jadwal cash out.
+ * `{ project?: {...}, contracts?: [...] }`.
  */
 export async function PATCH(
   request: Request,
@@ -55,24 +51,10 @@ export async function PATCH(
 
     const projectPayload =
       body.project && typeof body.project === 'object' ? { ...body.project } : null;
-    const nestedLeadTimes = projectPayload?.leadTimes;
-    if (projectPayload) {
-      delete projectPayload.leadTimes;
-    }
-
-    const leadTimes = body.leadTimes ?? nestedLeadTimes;
     let changed = false;
 
     if (projectPayload && Object.keys(projectPayload).length > 0) {
       await updateProject(user.id, id, projectPayload as unknown as ProjectUpdateInput);
-      changed = true;
-    }
-
-    let regeneration: Awaited<ReturnType<typeof regenerateProjectCashOut>> | null = null;
-
-    if (leadTimes !== undefined && leadTimes !== null) {
-      await updateLeadTimeConfig(user.id, id, leadTimes);
-      regeneration = await regenerateProjectCashOut(user.id, id);
       changed = true;
     }
 
@@ -89,7 +71,6 @@ export async function PATCH(
 
     return Response.json({
       project: await getProjectDetail(user.id, id),
-      regeneration,
     });
   } catch (error) {
     return toErrorResponse(error, { route: '/api/projects/[id]', method: 'PATCH', userId });

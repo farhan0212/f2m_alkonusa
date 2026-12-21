@@ -175,7 +175,7 @@ export interface CashOutReconciliationResult {
 
 /**
  * Validator rekonsiliasi zero-tolerance per item PO.
- * `variance = SUM(CashOutSchedule.amount) − poValue`; harus tepat 0.
+ * `variance = SUM(PoPaymentTerm.amount) − poValue`; harus tepat 0.
  */
 export function reconcileCashOut(input: CashOutReconciliationInput): CashOutReconciliationResult {
   const poValue = roundMoney(input.poValue, 'poValue');

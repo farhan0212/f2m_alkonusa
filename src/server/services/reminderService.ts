@@ -6,6 +6,7 @@ import { id as localeId } from 'date-fns/locale';
 import { db, type DbClient } from '../db';
 import { ForbiddenError, NotFoundError, UnauthorizedError } from '../errors';
 import { decimalToMoneyString } from '../serializers';
+import { paymentTermDueDate } from '../../core/engine';
 
 /** Interval pengingat berulang: setiap 2 minggu (14 hari). */
 export const REMINDER_INTERVAL_DAYS = 14;
@@ -39,13 +40,13 @@ export interface OverdueCycleInfo {
 }
 
 export interface ReminderScheduleInput {
-  scheduleId: string;
+  paymentTermId: string;
   purchaseOrderId: string;
   poNumber: string | null;
   projectId: string;
   projectCode: string;
   projectName: string;
-  installmentType: ReminderInstallmentType;
+  termLabel: string;
   dueDate: Date;
   amount: Decimal.Value;
   isPaid: boolean;
@@ -98,8 +99,9 @@ export interface ReminderPlanItem {
   projectName: string;
   purchaseOrderId: string;
   poNumber: string | null;
-  scheduleId: string;
-  installmentType: ReminderInstallmentType;
+  paymentTermId: string;
+  termLabel: string;
+  installmentType: ReminderInstallmentType | null;
   overdueCycle: number;
   daysOverdue: number;
   title: string;
@@ -122,6 +124,8 @@ export interface NotificationDTO {
   purchaseOrderId: string | null;
   poNumber: string | null;
   installmentType: ReminderInstallmentType | null;
+  /** Label termin rencana bayar untuk pengingat berbasis `PoPaymentTerm`. */
+  termLabel: string | null;
   overdueCycle: number;
   /** ID tagihan kontrak untuk pengingat `BILLING_DUE`. */
   billingId: string | null;
@@ -230,10 +234,6 @@ export function computeOverdueCycle(
   return { daysOverdue, overdueCycle };
 }
 
-function installmentLabel(type: ReminderInstallmentType): string {
-  return type === 'DP' ? 'DP' : 'Pelunasan';
-}
-
 function poLabel(poNumber: string | null): string {
   return poNumber && poNumber.trim() !== '' ? poNumber.trim() : 'tanpa nomor PO';
 }
@@ -288,7 +288,7 @@ export function buildOverdueReminderPlan({
 
     const amount = decimalToMoneyString(schedule.amount);
     const dateLabel = formatDueDate(schedule.dueDate);
-    const typeLabel = installmentLabel(schedule.installmentType);
+    const typeLabel = schedule.termLabel;
     const nomorPo = poLabel(schedule.poNumber);
     const title = `Jatuh Tempo Lewat ${overdueCycle} Minggu (Siklus #${overdueCycle})`;
     const message =
@@ -299,8 +299,7 @@ export function buildOverdueReminderPlan({
     for (const recipient of recipientsByProject.get(schedule.projectId) ?? []) {
       const key = [
         recipient.userId,
-        schedule.purchaseOrderId,
-        schedule.installmentType,
+        schedule.paymentTermId,
         overdueCycle,
       ].join('|');
 
@@ -318,8 +317,9 @@ export function buildOverdueReminderPlan({
         projectName: schedule.projectName,
         purchaseOrderId: schedule.purchaseOrderId,
         poNumber: schedule.poNumber,
-        scheduleId: schedule.scheduleId,
-        installmentType: schedule.installmentType,
+        paymentTermId: schedule.paymentTermId,
+        termLabel: schedule.termLabel,
+        installmentType: null,
         overdueCycle,
         daysOverdue,
         title,
@@ -426,6 +426,7 @@ function planToDTO(
     purchaseOrderId: item.purchaseOrderId,
     poNumber: item.poNumber,
     installmentType: item.installmentType,
+    termLabel: item.termLabel,
     overdueCycle: item.overdueCycle,
     billingId: null,
     invoiceNumber: null,
@@ -454,6 +455,7 @@ function billingPlanToDTO(
     purchaseOrderId: null,
     poNumber: null,
     installmentType: null,
+    termLabel: null,
     overdueCycle: 0,
     billingId: item.billingId,
     invoiceNumber: item.invoiceNumber,
@@ -518,16 +520,16 @@ export async function dispatchOverduePaymentReminders(
   const now = options.now ?? new Date();
   const hooks = options.hooks ?? [];
 
-  const where: Prisma.CashOutScheduleWhereInput = {
-    isPaid: false,
-    dueDate: { not: null },
+  const where: Prisma.PoPaymentTermWhereInput = {
+    status: { not: 'LUNAS' },
+    OR: [{ plannedDate: { not: null } }, { giroDueDate: { not: null } }],
   };
 
   if (options.projectId) {
     where.purchaseOrderItem = { budgetItem: { projectId: options.projectId } };
   }
 
-  const schedules = await client.cashOutSchedule.findMany({
+  const terms = await client.poPaymentTerm.findMany({
     where,
     include: {
       purchaseOrderItem: {
@@ -540,24 +542,28 @@ export async function dispatchOverduePaymentReminders(
     },
   });
 
-  const scheduleInputs: ReminderScheduleInput[] = schedules
-    .filter(
-      (
-        row,
-      ): row is typeof row & { dueDate: Date } => row.dueDate !== null,
-    )
-    .map((row) => ({
-      scheduleId: row.id,
+  const scheduleInputs: ReminderScheduleInput[] = [];
+
+  for (const row of terms) {
+    const dueDate = paymentTermDueDate(row);
+
+    if (dueDate === null) {
+      continue;
+    }
+
+    scheduleInputs.push({
+      paymentTermId: row.id,
       purchaseOrderId: row.purchaseOrderItemId,
       poNumber: row.purchaseOrderItem.poNumber,
       projectId: row.purchaseOrderItem.budgetItem.projectId,
       projectCode: row.purchaseOrderItem.budgetItem.project.code,
       projectName: row.purchaseOrderItem.budgetItem.project.name,
-      installmentType: row.paymentType,
-      dueDate: row.dueDate,
+      termLabel: row.label,
+      dueDate,
       amount: row.amount,
-      isPaid: row.isPaid,
-    }));
+      isPaid: row.status === 'LUNAS',
+    });
+  }
 
   const projectIds = Array.from(new Set(scheduleInputs.map((row) => row.projectId)));
 
@@ -595,7 +601,7 @@ export async function dispatchOverduePaymentReminders(
   const plan = buildOverdueReminderPlan({ schedules: scheduleInputs, recipients, now });
 
   const userIds = Array.from(new Set(plan.map((item) => item.userId)));
-  const purchaseOrderIds = Array.from(new Set(plan.map((item) => item.purchaseOrderId)));
+  const paymentTermIds = Array.from(new Set(plan.map((item) => item.paymentTermId)));
 
   const existing =
     plan.length === 0
@@ -603,28 +609,25 @@ export async function dispatchOverduePaymentReminders(
       : await client.notification.findMany({
           where: {
             userId: { in: userIds },
-            purchaseOrderId: { in: purchaseOrderIds },
+            poPaymentTermId: { in: paymentTermIds },
           },
           select: {
             userId: true,
-            purchaseOrderId: true,
-            installmentType: true,
+            poPaymentTermId: true,
             overdueCycle: true,
           },
         });
 
   const existingKeys = new Set(
     existing.map((row) =>
-      [row.userId, row.purchaseOrderId, row.installmentType, row.overdueCycle].join('|'),
+      [row.userId, row.poPaymentTermId, row.overdueCycle].join('|'),
     ),
   );
 
   const pending = plan.filter(
     (item) =>
       !existingKeys.has(
-        [item.userId, item.purchaseOrderId, item.installmentType, item.overdueCycle].join(
-          '|',
-        ),
+        [item.userId, item.paymentTermId, item.overdueCycle].join('|'),
       ),
   );
 
@@ -638,7 +641,7 @@ export async function dispatchOverduePaymentReminders(
           userId: item.userId,
           projectId: item.projectId,
           purchaseOrderId: item.purchaseOrderId,
-          installmentType: item.installmentType,
+          poPaymentTermId: item.paymentTermId,
           overdueCycle: item.overdueCycle,
           title: item.title,
           message: item.message,
@@ -860,6 +863,7 @@ function mapNotificationRow(row: {
   user: { name: string };
   project: { code: string; name: string };
   purchaseOrderItem: { poNumber: string | null } | null;
+  poPaymentTerm: { label: string } | null;
   contractBilling: { invoiceNumber: string } | null;
 }): NotificationDTO {
   return {
@@ -873,6 +877,7 @@ function mapNotificationRow(row: {
     purchaseOrderId: row.purchaseOrderId,
     poNumber: row.purchaseOrderItem?.poNumber ?? null,
     installmentType: row.installmentType,
+    termLabel: row.poPaymentTerm?.label ?? null,
     overdueCycle: row.overdueCycle,
     billingId: row.contractBillingId,
     invoiceNumber: row.contractBilling?.invoiceNumber ?? null,
@@ -890,6 +895,7 @@ const NOTIFICATION_INCLUDE = {
   user: { select: { name: true } },
   project: { select: { code: true, name: true } },
   purchaseOrderItem: { select: { poNumber: true } },
+  poPaymentTerm: { select: { label: true } },
   contractBilling: { select: { invoiceNumber: true } },
 } satisfies Prisma.NotificationInclude;
 

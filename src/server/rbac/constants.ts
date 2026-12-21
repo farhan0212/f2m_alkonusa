@@ -37,10 +37,6 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'cashFlowStartMonth',
     'cashFlowEndYear',
     'cashFlowEndMonth',
-    'approvalLeadDays',
-    'poLeadDays',
-    'dpLeadDays',
-    'giroLeadDays',
   ],
   Contract: [
     'type',
@@ -72,9 +68,6 @@ export const ENTITY_FIELDS: Readonly<Record<AuditEntity, readonly string[]>> = O
     'brand',
     'supplierName',
     'poValue',
-    'dpPercentage',
-    'settlementTermDays',
-    'productionLeadDays',
     'mosTargetDate',
   ],
   CashOutSchedule: ['isPaid'],
@@ -134,12 +127,6 @@ export const SYSTEM_MANAGED_FIELDS: readonly string[] = Object.freeze([
   'paidAt',
   'paymentType',
   'periodYear_schedule',
-  'maxApprovalDate',
-  'maxPoDate',
-  'dpDueDate',
-  'giroDate',
-  'settlementDueDate',
-  'productionStartDate',
 ]);
 
 type EntityPolicy = 'all' | readonly string[];
@@ -192,9 +179,6 @@ export const ROLE_FIELD_POLICIES: Readonly<Record<SystemRole, Readonly<Record<st
         'brand',
         'supplierName',
         'poValue',
-        'dpPercentage',
-        'settlementTermDays',
-        'productionLeadDays',
       ],
       PoPaymentTerm: [
         'label',

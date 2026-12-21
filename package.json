@@ -17,7 +17,8 @@
     "db:seed": "prisma db seed",
     "db:verify": "tsx --env-file=.env scripts/verify-gelombang2.ts",
     "db:verify:export": "tsx --env-file=.env scripts/verify-gelombang4.ts",
-    "db:verify:users": "tsx --env-file=.env scripts/verify-gelombang5.ts"
+    "db:verify:users": "tsx --env-file=.env scripts/verify-gelombang5.ts",
+    "db:migrate:cashout-to-terms": "tsx --env-file=.env scripts/migrate-cash-out-to-terms.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

@@ -81,7 +81,7 @@ export function availableTermActions(term: TermActionCandidate): TermAction[] {
   }
 
   if (term.status === 'BELUM_BAYAR') {
-    return ['bayar', 'serahkan-giro'];
+    return term.paymentMethod === 'GIRO' ? ['serahkan-giro'] : ['bayar'];
   }
 
   if (term.status === 'GIRO_BEREDAR') {

@@ -104,10 +104,11 @@ describe('PurchaseOrderDialog', () => {
     expect(apiRequestMock).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByLabelText(/Nilai PO/i), { target: { value: '1000000' } });
-    fireEvent.change(screen.getByLabelText(/DP \(%\)/i), { target: { value: '100,5' } });
+    fireEvent.change(screen.getByLabelText(/Label Termin/i), { target: { value: 'Termin 1' } });
+    fireEvent.change(screen.getByLabelText(/Persentase \(%\)/i), { target: { value: '100' } });
     await user.click(screen.getByRole('button', { name: 'Simpan PO' }));
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Persentase DP harus di antara 0 sampai 100.',
+      'Tanggal rencana bayar termin "Termin 1" wajib diisi.',
     );
     expect(apiRequestMock).not.toHaveBeenCalled();
   });
@@ -134,9 +135,11 @@ describe('PurchaseOrderDialog', () => {
     });
     fireEvent.change(screen.getByLabelText(/Merk \/ Brand/i), { target: { value: ' Daikin ' } });
     fireEvent.change(screen.getByLabelText(/Supplier/i), { target: { value: ' Supplier A ' } });
-    fireEvent.change(screen.getByLabelText(/DP \(%\)/i), { target: { value: '20,5' } });
-    fireEvent.change(screen.getByLabelText(/Termin Pelunasan/i), { target: { value: '30' } });
-    fireEvent.change(screen.getByLabelText(/Lead-Time Produksi/i), { target: { value: '14' } });
+    fireEvent.change(screen.getByLabelText(/Label Termin/i), { target: { value: 'Termin 1' } });
+    fireEvent.change(screen.getByLabelText(/Persentase \(%\)/i), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText(/Rencana Bayar/i), {
+      target: { value: '2026-03-15' },
+    });
     fireEvent.change(screen.getByLabelText(/Target MOS/i), {
       target: { value: '2026-03-01' },
     });
@@ -157,14 +160,21 @@ describe('PurchaseOrderDialog', () => {
           brand: 'Daikin',
           supplierName: 'Supplier A',
           poValue: '15000000',
-          dpPercentage: '20.5',
-          settlementTermDays: 30,
-          productionLeadDays: 14,
+          paymentTerms: [
+            {
+              label: 'Termin 1',
+              sortOrder: 0,
+              percentage: '100',
+              plannedDate: '2026-03-15',
+              paymentMethod: 'TRANSFER',
+              notes: null,
+            },
+          ],
           mosTargetDate: '2026-03-01',
         },
       }),
     });
-    expect(onSaved).toHaveBeenCalledWith('Item PO berhasil ditambahkan.');
+    expect(onSaved).toHaveBeenCalledWith('Item PO dan rencana bayar berhasil ditambahkan.');
     expect(routerMock.refresh).toHaveBeenCalled();
   });
 
@@ -219,6 +229,11 @@ describe('PurchaseOrderDialog', () => {
     );
 
     fireEvent.change(screen.getByLabelText(/Nilai PO/i), { target: { value: '5000000' } });
+    fireEvent.change(screen.getByLabelText(/Label Termin/i), { target: { value: 'Termin 1' } });
+    fireEvent.change(screen.getByLabelText(/Persentase \(%\)/i), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText(/Rencana Bayar/i), {
+      target: { value: '2026-03-15' },
+    });
     const submit = screen.getByRole('button', { name: 'Simpan PO' });
     await user.click(submit);
     expect(submit).toBeDisabled();

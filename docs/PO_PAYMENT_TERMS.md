@@ -1,23 +1,30 @@
 # Termin Pembayaran Fleksibel PO (`PoPaymentTerm`) & Arus Kas Berbasis Tanggal Efektif
 
-Ditambahkan: 2026-12-17
+Ditambahkan: 2026-12-17 • Diperbarui: 2026-12-21
+
+> **Pembaruan 2026-12-21:** Rencana bayar manual (`PoPaymentTerm`) kini
+> satu-satunya sumber jadwal Cash Out. MOS hanya penanda target material dan
+> tidak lagi menghitung tanggal approval, PO, DP, giro, atau pelunasan. Setiap
+> PO wajib memiliki minimal satu termin. Keterangan lama di dokumen ini yang
+> menyebut fallback jadwal MOS, pemecahan DP/Pelunasan otomatis, `dpPercentage`,
+> `settlementTermDays`, `productionLeadDays`, atau konfigurasi lead-time proyek
+> sudah **tidak berlaku**.
 
 ## Ringkasan
 
-Setiap `PurchaseOrderItem` kini dapat memiliki 1..20 termin pembayaran
-fleksibel (`PoPaymentTerm`) dengan label bebas, persentase **atau** nominal,
-tanggal rencana bayar, metode (`TRANSFER` / `GIRO` / `CASH`), serta siklus
-status pembayaran (`BELUM_BAYAR` → `GIRO_BEREDAR` → `LUNAS`).
+Setiap `PurchaseOrderItem` memiliki 1..20 termin pembayaran (`PoPaymentTerm`)
+dengan label bebas, persentase **atau** nominal, tanggal rencana bayar manual,
+metode (`TRANSFER` / `GIRO` / `CASH`), serta siklus status pembayaran
+(`BELUM_BAYAR` → `GIRO_BEREDAR` → `LUNAS`).
 
-Perubahan bersifat **aditif dan non-destruktif**:
-
-- Model `PoPaymentTerm` (tabel `po_payment_terms`) ditambahkan tanpa mengubah
-  tabel `CashOutSchedule`, `Notification`, atau data lama.
-- PO lama tanpa baris termin tetap berjalan persis seperti sebelumnya memakai
-  jadwal DP/Pelunasan hasil milestone MOS (`CashOutSchedule`).
-- Bila sebuah PO memiliki termin fleksibel, jadwal `CashOutSchedule` legacy
-  tidak dihapus tetapi **diabaikan** dalam Cash Flow, rekonsiliasi, dan
-  ringkasan Finance (mencegah hitung ganda).
+- Rencana bayar adalah sumber tunggal Cash Out untuk Cash Flow, Finance, dan
+  pengingat jatuh tempo.
+- `SUM(amount)` setiap PO direkonsiliasi sama dengan `poValue` (CQ = 0).
+- Jadwal `CashOutSchedule` lama dimigrasikan ke termin melalui
+  `scripts/migrate-cash-out-to-terms.ts`; tabelnya dipertahankan sebagai arsip.
+- Editor termin tersedia langsung saat membuat PO maupun mengubah PO.
+- Tanggal rencana bayar diisi manual sesuai kesepakatan supplier; tidak ada
+  prefill atau interpolasi dari MOS.
 
 ## Skema (`prisma/schema.prisma`)
 
@@ -52,8 +59,14 @@ Enum lama `PaymentType` (`DP` / `PELUNASAN`) tidak berubah.
 Index: `(purchaseOrderItemId, sortOrder)`, `status`, `plannedDate`,
 `giroDueDate`. Relasi balik `PurchaseOrderItem.paymentTerms` ditambahkan.
 
-Sinkronisasi database lokal: `npx prisma generate` lalu
-`npx prisma db push` (tanpa hapus data).
+Sinkronisasi database: `npx prisma generate` lalu
+`npx prisma db push` (perubahan schema 2026-12-21 bersifat destruktif dan
+memerlukan `--accept-data-loss`).
+
+Migrasi jadwal lama: `npm run db:migrate:cashout-to-terms` (dry-run) lalu
+`npm run db:migrate:cashout-to-terms -- --apply`. Script hanya memproses PO tanpa
+termin, melewati PO dengan selisih nominal, dan tidak menghapus
+`CashOutSchedule`.
 
 ## Engine Murni (`src/core/engine/`)
 
@@ -69,15 +82,15 @@ Prisma, maupun I/O (`purity.test.ts` menjaga aturan ini):
   terakhir menjadi negatif.
 - `buildReconciledPaymentTerms(poValue, terms)` — gabungan resolve + reconcile.
 - `effectiveCashOutDate(term)` — tanggal efektif kas keluar:
-  - `BELUM_BAYAR` → `plannedDate` (fallback jadwal MOS bila kosong).
+  - `BELUM_BAYAR` → `plannedDate` (tanpa fallback MOS).
   - `LUNAS` + `TRANSFER`/`CASH` → `paidDate`.
   - `GIRO_BEREDAR` → `giroDueDate` (bulan cair giro, **bukan** tanggal serah giro).
   - `LUNAS` + `GIRO` → `paidDate`, fallback `giroDueDate`.
 - `paymentTermDueDate(term)` — jatuh tempo tampilan: `paidDate ?? giroDueDate ??
   plannedDate` saat lunas, selain `effectiveCashOutDate`.
-- `resolvePoCashOutView(...)` — mengembalikan `{ source: 'TERM', rows }` bila
-  PO memiliki termin, atau `{ source: 'SCHEDULE', rows }` dari
-  `CashOutSchedule` legacy. Baris skema legacy dipertahankan apa adanya.
+- `resolvePoCashOutView(...)` — selalu mengembalikan baris termin
+  (`source: 'TERM'`) dari `PoPaymentTerm`; tidak ada lagi fallback
+  `CashOutSchedule`.
 - `aggregatePoCashOutRows`, `summarizePaymentTerms`, `formatDateOnly` —
   agregasi bantu dengan `decimal.js` dan `date-fns`.
 
@@ -96,25 +109,29 @@ bergeser zona waktu.
     fallback `giroDueDate`, fallback `plannedDate`) berada pada periode yang
     sudah ditutup (Snapshot).
   - `replacePoPaymentTerms(userId, projectId, poId, input)` — mengganti seluruh
-    termin satu PO (khusus `ADMIN`/`PURCHASING`), merekonsiliasi `CQ = 0`,
-    mempertahankan status pembayaran/giro termin lama yang masih ada, menolak
-    perubahan/penghapusan termin terkunci (HTTP 409), dan bila daftar kosong
-    meregenerasi jadwal MOS legacy. Setiap mutasi dicatat ke `ActivityLog`.
+    termin satu PO (khusus `ADMIN`/`PURCHASING`), menolak daftar kosong,
+    merekonsiliasi `CQ = 0`, mempertahankan status pembayaran/giro termin lama
+    yang masih ada, dan menolak perubahan/penghapusan termin terkunci (HTTP
+    409). Setiap mutasi dicatat ke `ActivityLog`.
   - `transitionPaymentTerm(userId, termId, input)` — aksi transisi status
     (khusus `ADMIN`/`KEUANGAN`), dicatat ke `ActivityLog`.
-    - `bayar` (`TRANSFER`/`CASH`) → `LUNAS` + `paidDate` (default hari ini WIB).
-    - `serahkan-giro` → `GIRO_BEREDAR` + `giroNumber` + `giroDueDate`.
+    - `bayar` (`TRANSFER`/`CASH`) → `LUNAS` + `paidDate` (default hari ini WIB);
+      ditolak `409` bila metode termin `GIRO` (gunakan `serahkan-giro`).
+    - `serahkan-giro` → `GIRO_BEREDAR` + `giroNumber` + `giroDueDate`;
+      ditolak `409` bila metode termin bukan `GIRO`.
     - `cairkan-giro` → `LUNAS` + `paidDate` (default `giroDueDate`).
-    - `batalkan` → `BELUM_BAYAR` (menghapus data giro & tanggal bayar).
+    - `batalkan` → `BELUM_BAYAR` (menghapus data giro & tanggal bayar; metode
+      `GIRO` dikembalikan ke `TRANSFER`).
   - `listPurchaseOrderPaymentTerms` — daftar termin PO (akses baca proyek).
   - `buildTermPreview` — pratinjau nominal termin.
 - `src/server/services/cashFlowService.ts` — memakai `resolvePoCashOutView`
   untuk baris Cash Out, rekonsiliasi item, dan periode; DTO periode memuat
   metadata termin (`termId`, `label`, `paymentMethod`, `termStatus`).
 - `src/server/services/procurementService.ts` — DTO PO memuat `paymentTerms`
-  dan `hasPaymentTerms`; perubahan `poValue` lewat PATCH PO ditolak selama PO
-  memiliki termin fleksibel (hapus termin dulu atau sesuaikan nominalnya);
-  regenerasi jadwal MOS massal melewati PO yang memakai termin.
+  dan `hasPaymentTerms`; pembuatan PO menerima termin awal dan menyimpannya
+  dalam transaksi yang sama; perubahan `poValue` lewat PATCH PO ditolak selama PO
+  memiliki termin (sesuaikan nominal termin terlebih dahulu). Tidak ada lagi
+  pembuatan jadwal MOS atau regenerasi milestone.
 - `src/server/services/financePoService.ts` — kumpulan data lintas proyek untuk
   mode `po` dan `termin`, filter, KPI, serta scoping `ProjectMember` untuk role
   non-global.
@@ -132,9 +149,10 @@ Periode yang ditutup (`PeriodSnapshot`) tetap mengunci transaksi:
 ## Validasi (`zod`)
 
 - `replacePoPaymentTermsSchema` (`src/server/validation/procurement.ts`) —
-  array maks. 20 termin; tiap termin wajib `label` (1–80), `percentage` (0–100)
-  **atau** `amount` (bukan keduanya), `paymentMethod`, `plannedDate` opsional,
-  `notes` ≤ 300, serta `status`/data giro konsisten.
+  array **minimal 1** dan maks. 20 termin; tiap termin wajib `label` (1–80),
+  `percentage` (0–100) **atau** `amount` (bukan keduanya), `paymentMethod`,
+  `plannedDate`, `notes` ≤ 300, serta `status`/data giro konsisten. Service
+  menolak termin `BELUM_BAYAR` tanpa `plannedDate`.
 - `paymentTermActionSchema` — discriminated union aksi `bayar`,
   `serahkan-giro` (wajib `giroNumber` & `giroDueDate`), `cairkan-giro`,
   `batalkan`.
@@ -150,7 +168,7 @@ Periode yang ditutup (`PeriodSnapshot`) tetap mengunci transaksi:
 | `GET /api/finance/po/export` | idem | Excel `.xlsx` dua sheet (ringkasan Per PO + rincian Per Termin) dengan filter sama. |
 | `PATCH /api/finance/po/terms/[termId]` | `ADMIN`, `KEUANGAN` | Aksi termin `bayar` / `serahkan-giro` / `cairkan-giro` / `batalkan`. |
 | `GET /api/projects/[id]/procurement/[poId]/terms` | Role proyek (baca) | Daftar termin satu PO. |
-| `PUT /api/projects/[id]/procurement/[poId]/terms` | `ADMIN`, `PURCHASING` | Ganti seluruh termin satu PO; `{ terms: [] }` kembali ke jadwal MOS. |
+| `PUT /api/projects/[id]/procurement/[poId]/terms` | `ADMIN`, `PURCHASING` | Ganti seluruh termin satu PO (minimal 1 termin). |
 
 Semua route handler memakai `toErrorResponse(error, { route, method, userId })`
 dan mutasi tercatat di `ActivityLog`.
@@ -180,7 +198,10 @@ dan mutasi tercatat di `ActivityLog`.
     tabel Per Termin memuat label, jumlah, tanggal efektif, giro, status
     (termasuk badge Overdue), serta tombol aksi **Bayar** / **Serahkan Giro** /
     **Cairkan Giro** / **Batalkan** hanya untuk `ADMIN`/`KEUANGAN`; role lain
-    melihat "Hanya lihat". Termin terkunci menampilkan badge **Terkunci**.
+    melihat "Hanya lihat". Tombol mengikuti metode termin (`availableTermActions`):
+    metode `GIRO` hanya menampilkan **Serahkan Giro** pada status `BELUM_BAYAR`,
+    metode `TRANSFER`/`CASH` hanya menampilkan **Bayar**. Termin terkunci
+    menampilkan badge **Terkunci**.
   - Dialog aksi memakai `Button` `type="button"`/`type="submit"`, spinner +
     guard klik ganda, toast sukses/gagal, `Alert` error di dalam modal tanpa
     menutup modal, dan memuat ulang data setelah sukses. Tombol Export Excel
@@ -189,12 +210,11 @@ dan mutasi tercatat di `ActivityLog`.
 - **Editor Termin PO** (`src/components/projects/po-payment-terms-editor.tsx`)
   terintegrasi di `purchase-order-dialog.tsx` untuk PO yang sudah tersimpan
   (khusus `ADMIN`/`PURCHASING`): tambah/hapus baris, pilih dasar persentase atau
-  nominal, tanggal rencana, metode, catatan, **Simpan Termin**, dan **Hapus
-  Semua Termin** (konfirmasi, kembali ke jadwal MOS). Saat termin diaktifkan,
-  baris DP diisi `dpPercentage` dan sisanya, dengan tanggal prefill dari MOS
-  (`dpDueDate` → `settlementDueDate`). Kontrol **Bagi sisa menjadi N termin**
-  (2–10) + **Bagi Rata** membagi sisa merata (pembulatan ke termin terakhir) dan
-  menginterpolasi tanggal per bulan dari MOS; semua tanggal tetap bisa diedit.
+  nominal, tanggal rencana manual, metode, catatan, dan **Simpan Termin**.
+  Tombol **Hapus Semua Termin** dihilangkan karena PO wajib memiliki minimal
+  satu termin. Kontrol **Bagi 100% menjadi N termin** (2–10) + **Bagi Rata**
+  hanya membagi persentase; tanggal tetap diisi manual. Saat membuat PO baru,
+  editor draft yang sama tampil di form awal dan dikirim bersama PO.
   Status pembayaran/giro dikelola KEUANGAN/ADMIN di halaman Semua PO.
 - **Tab Pengadaan** (`procurement-tab.tsx`) menampilkan badge jumlah termin
   fleksibel per PO dan hirarki **PO → baris termin** (chevron buka/tutup,
@@ -211,23 +231,25 @@ dan mutasi tercatat di `ActivityLog`.
   label/metode/status serta tombol aksi pembayaran untuk `ADMIN`/`KEUANGAN`
   (**Bayar Termin**, **Serahkan Giro**, **Cairkan Giro**, **Batalkan Status
   Pembayaran**) melalui dialog bersama `FinancePoActionDialog`
-  (`PATCH /api/finance/po/terms/[termId]`). Baris termin **tidak** memanggil
-  `set-paid` legacy (`termId`); baris `CashOutSchedule` legacy tetap memakai
-  tombol **Tandai Lunas** seperti sebelumnya. Termin terkunci Snapshot tidak
-  menampilkan aksi. DTO periode memuat `giroNumber`/`giroDueDate` agar dialog
-  memiliki konteks giro.
+  (`PATCH /api/finance/po/terms/[termId]`). MOS ditampilkan hanya sebagai info
+  penanda. Aksi legacy `set-paid` pada `CashOutSchedule` sudah dihapus. Termin
+  terkunci Snapshot tidak menampilkan aksi. DTO periode memuat
+  `giroNumber`/`giroDueDate` agar dialog memiliki konteks giro.
 
 ## Pengujian
 
 - `src/core/engine/__tests__/paymentTerms.test.ts` (12 test) — resolusi,
-  rekonsiliasi `CQ = 0`, tanggal efektif (termasuk giro beredar), view
-  termin vs fallback legacy, agregasi, format tanggal.
+  rekonsiliasi `CQ = 0`, tanggal efektif (termasuk giro beredar), view termin,
+  agregasi, format tanggal.
 - `src/core/engine/__tests__/financePo.test.ts` — KPI giro dan urutan baris
   termin.
 - `src/server/__tests__/financePoValidation.test.ts` — filter view/metode/
   tanggal, skema penggantian termin, aksi termin.
 - `src/components/finance/__tests__/finance-po-view.test.tsx` — KPI, toggle
-  Per Termin, visibilitas aksi per role, export Excel, empty state.
+  Per Termin, visibilitas aksi per role dan per metode (`TRANSFER` → Bayar,
+  `GIRO` → Serahkan Giro), export Excel, empty state.
+- `src/components/finance/__tests__/finance-po-action-dialog.test.ts` —
+  pemetaan aksi per status dan metode termin.
 
 ## Catatan & Tindak Lanjut
 

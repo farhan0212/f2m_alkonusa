@@ -104,7 +104,7 @@ const TAB_HELPERS: Record<
   cashflow: {
     title: 'Langkah 3 — Isi progres & verifikasi pembayaran',
     description:
-      'Cash In dihitung dari kenaikan progres kumulatif; Cash Out berasal dari termin fleksibel PO atau jadwal DP/pelunasan MOS. Baris defisit ditandai merah.',
+      'Cash In dihitung dari kenaikan progres kumulatif; Cash Out berasal dari termin rencana bayar PO. Baris defisit ditandai merah.',
     steps: [
       'Isi persentase progres kumulatif setiap bulan.',
       'Tekan Simpan Progres pada kontrak yang sudah diisi.',

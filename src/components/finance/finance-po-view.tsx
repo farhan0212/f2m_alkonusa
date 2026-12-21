@@ -466,7 +466,7 @@ export function FinancePoView({
             </Button>
             <span className="ml-1 hidden text-xs text-slate-600 sm:inline">
               {isTermView
-                ? 'Menampilkan seluruh termin fleksibel PO dan fallback jadwal MOS.'
+                ? 'Menampilkan seluruh termin rencana bayar PO.'
                 : 'Menampilkan ringkasan satu baris per item PO.'}
             </span>
           </div>
@@ -623,7 +623,7 @@ export function FinancePoView({
                             {term.poNumber ?? (term.isForecast ? 'Forecast' : '—')}
                           </span>
                           <span className="block text-xs text-slate-600">
-                            {term.source === 'TERM' ? 'Termin Fleksibel' : 'Jadwal MOS'}
+                            Termin Rencana Bayar
                           </span>
                         </td>
                         <td className="px-2 py-2.5">
@@ -700,7 +700,7 @@ export function FinancePoView({
                           ) : !canManageFinance ? (
                             <span className="text-xs text-slate-500">Hanya lihat</span>
                           ) : availableTermActions(term).length === 0 ? (
-                            <span className="text-xs text-slate-500">Jadwal MOS</span>
+                            <span className="text-xs text-slate-500">Tidak ada aksi</span>
                           ) : (
                             <div className="flex flex-wrap items-center gap-1.5">
                               {availableTermActions(term).map((action) => (
@@ -767,7 +767,7 @@ export function FinancePoView({
                         </span>
                         {row.paymentTermsCount > 0 ? (
                           <Badge tone="violet" className="mt-1">
-                            {row.paymentTermsCount} termin fleksibel
+                            {row.paymentTermsCount} termin
                           </Badge>
                         ) : null}
                       </td>

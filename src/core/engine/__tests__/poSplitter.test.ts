@@ -3,63 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   aggregateBudgetVsPo,
   aggregateSplitPoGroups,
-  splitPurchaseOrder,
 } from '../poSplitter';
 import { expectMoney, expectPercent } from './testUtils';
-
-describe('poSplitter.splitPurchaseOrder', () => {
-  it('memecah PO 1 miliar dengan DP 20%', () => {
-    const result = splitPurchaseOrder({ poValue: '1000000000', dpPercentage: 20 });
-
-    expectMoney(result.dpAmount, '200000000.00');
-    expectMoney(result.settlementAmount, '800000000.00');
-    expectMoney(result.dpAmount.plus(result.settlementAmount), '1000000000.00');
-  });
-
-  it('menyerap selisih pembulatan ke pelunasan (bukan ke DP)', () => {
-    const result = splitPurchaseOrder({ poValue: '1000000.01', dpPercentage: '33.33' });
-
-    expectMoney(result.dpAmount, '333300.00');
-    expectMoney(result.settlementAmount, '666700.01');
-    expect(result.dpAmount.plus(result.settlementAmount).equals(result.poValue)).toBe(true);
-  });
-
-  it('menangani pembulatan HALF_UP pada sen', () => {
-    const result = splitPurchaseOrder({ poValue: '0.01', dpPercentage: 50 });
-
-    expectMoney(result.dpAmount, '0.01');
-    expectMoney(result.settlementAmount, '0.00');
-    expectMoney(result.dpAmount.plus(result.settlementAmount), '0.01');
-  });
-
-  it('mendukung DP 0% (seluruhnya pelunasan)', () => {
-    const result = splitPurchaseOrder({ poValue: '123456789.87', dpPercentage: 0 });
-
-    expectMoney(result.dpAmount, '0.00');
-    expectMoney(result.settlementAmount, '123456789.87');
-  });
-
-  it('mendukung DP 100% (tanpa pelunasan)', () => {
-    const result = splitPurchaseOrder({ poValue: '123456789.87', dpPercentage: 100 });
-
-    expectMoney(result.dpAmount, '123456789.87');
-    expectMoney(result.settlementAmount, '0.00');
-  });
-
-  it('presisi miliaran Rupiah tanpa kehilangan sen', () => {
-    const result = splitPurchaseOrder({ poValue: '68376899600', dpPercentage: 20 });
-
-    expectMoney(result.dpAmount, '13675379920.00');
-    expectMoney(result.settlementAmount, '54701519680.00');
-    expectMoney(result.dpAmount.plus(result.settlementAmount), '68376899600.00');
-  });
-
-  it('menolak PO negatif dan DP di luar 0–100%', () => {
-    expect(() => splitPurchaseOrder({ poValue: '-1', dpPercentage: 20 })).toThrow(RangeError);
-    expect(() => splitPurchaseOrder({ poValue: '100', dpPercentage: -1 })).toThrow(RangeError);
-    expect(() => splitPurchaseOrder({ poValue: '100', dpPercentage: 100.01 })).toThrow(RangeError);
-  });
-});
 
 describe('poSplitter.aggregateBudgetVsPo (Multi-PO / Split PO)', () => {
   it('membandingkan SUM(poValue) terhadap PB yang dihitung satu kali', () => {
@@ -107,20 +52,6 @@ describe('poSplitter.aggregateBudgetVsPo (Multi-PO / Split PO)', () => {
     expectMoney(over.variance, '-500000000.00');
     expectPercent(over.variancePercentage, '-25.0000');
     expect(over.isOverBudget).toBe(true);
-  });
-
-  it('menjumlahkan DP dan pelunasan seluruh PO secara konsisten', () => {
-    const result = aggregateBudgetVsPo({
-      pbBudgetValue: '1000000000',
-      purchaseOrders: [
-        { poValue: '600000000', dpPercentage: 30 },
-        { poValue: '400000000', dpPercentage: 30 },
-      ],
-    });
-
-    expectMoney(result.totalDpAmount, '300000000.00');
-    expectMoney(result.totalSettlementAmount, '700000000.00');
-    expectMoney(result.totalDpAmount.plus(result.totalSettlementAmount), result.totalPoValue.toFixed(2));
   });
 
   it('mengembalikan variancePercentage null saat PB nol', () => {

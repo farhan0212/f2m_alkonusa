@@ -72,20 +72,20 @@ tempat ia terdaftar sebagai `ProjectMember`.
 
 | Kolom | Sumber |
 | --- | --- |
-| No PO | `PurchaseOrderItem.poNumber` (fallback badge Forecast) + badge jumlah termin fleksibel |
+| No PO | `PurchaseOrderItem.poNumber` (fallback badge Forecast) + badge jumlah termin |
 | Proyek | `Project.code` + `Project.name` via `MaterialBudgetItem.project` |
 | Vendor | `PurchaseOrderItem.supplierName` (+ `brand` sub-teks) |
 | Total Nilai | `PurchaseOrderItem.poValue` |
-| Sudah Dibayar | Akumulasi termin lunas (termin fleksibel bila ada, fallback `CashOutSchedule.isPaid`) |
+| Sudah Dibayar | Akumulasi termin lunas dari `PoPaymentTerm` |
 | Giro Beredar | Akumulasi termin `GIRO_BEREDAR` (belum cair) |
 | Sisa | Nilai PO − Sudah Dibayar (tidak negatif) |
 | Jatuh Tempo | Tanggal efektif/jatuh tempo terdekat yang belum dibayar (+ label termin) |
 | Status | Turunan: `Forecast`, `Lunas`, `Overdue`, `Jatuh Tempo`, `Dibayar Sebagian`, `Belum Dibayar` |
 
-Mode **Per Termin** menampilkan setiap termin fleksibel (label, nominal,
+Mode **Per Termin** menampilkan setiap termin rencana bayar (label, nominal,
 tanggal efektif, nomor/tanggal cair giro, status `Belum Bayar` / `Giro Beredar`
-/ `Lunas` / `Overdue`, terkunci) dan fallback jadwal MOS; kolom **Aksi** hanya
-menampilkan tombol transisi untuk `ADMIN`/`KEUANGAN`.
+/ `Lunas` / `Overdue`, terkunci); kolom **Aksi** hanya menampilkan tombol
+transisi untuk `ADMIN`/`KEUANGAN`.
 
 ### KPI (5 kartu)
 
@@ -113,7 +113,7 @@ aturan tanggal efektif ada di `docs/PO_PAYMENT_TERMS.md`.
 
 - `src/core/engine/__tests__/financePo.test.ts` — status, sisa, KPI, giro, urutan.
 - `src/core/engine/__tests__/paymentTerms.test.ts` — resolusi/rekonsiliasi
-  termin, tanggal efektif, fallback legacy.
+  termin dan tanggal efektif.
 - `src/components/layout/__tests__/sidebar.test.tsx` & `rbac-navigation.test.tsx`
   — grup menu, RBAC, collapse, drawer, item aktif.
 - `src/components/finance/__tests__/finance-po-view.test.tsx` — KPI, filter,

@@ -210,17 +210,6 @@ async function collectFinancePoDataset(
             project: { select: { id: true, code: true, name: true, status: true } },
           },
         },
-        cashOutSchedules: {
-          select: {
-            id: true,
-            paymentType: true,
-            amount: true,
-            isPaid: true,
-            dueDate: true,
-            periodYear: true,
-            periodMonth: true,
-          },
-        },
         paymentTerms: {
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         },
@@ -307,12 +296,6 @@ async function collectFinancePoDataset(
         giroDueDate: formatDatabaseDate(term.giroDueDate),
         paidDate: formatDatabaseDate(term.paidDate),
       })),
-      cashOutSchedules: order.cashOutSchedules,
-      dpDueDate: formatDatabaseDate(order.dpDueDate),
-      settlementDueDate: formatDatabaseDate(order.settlementDueDate),
-      fallbackDate:
-        formatDatabaseDate(order.settlementDueDate) ??
-        formatDatabaseDate(order.mosTargetDate),
     });
 
     const termRows: FinancePoTermRowDTO[] = view.rows.map((row, index) => {
@@ -365,7 +348,7 @@ async function collectFinancePoDataset(
         poValue: order.poValue,
         isForecast: order.isForecast,
         schedules: view.rows.map((row) => ({
-          paymentType: row.paymentType ?? 'PELUNASAN',
+          paymentType: 'PELUNASAN' as const,
           amount: row.amount.toString(),
           isPaid: row.isPaid,
           dueDate: row.effectiveDate === null ? null : formatDateOnly(row.effectiveDate),

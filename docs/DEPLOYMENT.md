@@ -80,6 +80,11 @@ exec node server.js                                   # 3. server Next.js
    seluruh model aktual (mis. `notifications` ditambahkan lewat `db push`).
    Perintah ini membuat tabel/kolom/index yang belum ada tanpa menghapus data
    lama. Perubahan yang bersifat destruktif tetap memerlukan review manual.
+   **Sejak 2026-12-21** schema menghapus kolom lead-time/milestone; pada database
+   lama jalankan sekali secara manual sebelum deploy:
+   `npx prisma db push --accept-data-loss` lalu
+   `npm run db:migrate:cashout-to-terms -- --apply`. Tanpa langkah manual itu,
+   startup container akan berhenti karena `db push` menolak penghapusan kolom.
 2. **`prisma/seed.js`** adalah hasil kompilasi `prisma/seed.ts` (esbuild) pada
    stage `builder`. Seeder bersifat idempoten (`upsert`).
    - `NODE_ENV=production`: hanya membuat/menyegarkan akun **ADMIN** awal.

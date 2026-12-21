@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   activityLogQuerySchema,
   contractUpsertSchema,
-  leadTimeUpdateSchema,
   projectUpdateSchema,
   purchaseOrderUpsertSchema,
   reopenPeriodSchema,
@@ -18,17 +17,6 @@ import {
 describe('Sinkronisasi validation ↔ service', () => {
   it('menolak pembaruan proyek tanpa field apa pun', () => {
     expect(() => projectUpdateSchema.parse({})).toThrow();
-  });
-
-  it('menolak objek leadTimes kosong di dalam pembaruan proyek', () => {
-    expect(() => projectUpdateSchema.parse({ leadTimes: {} })).toThrow();
-    expect(() => leadTimeUpdateSchema.parse({})).toThrow();
-  });
-
-  it('menerima pembaruan lead-time parsial', () => {
-    const parsed = projectUpdateSchema.parse({ leadTimes: { poLeadDays: 10 } });
-
-    expect(parsed.leadTimes?.poLeadDays).toBe(10);
   });
 
   it('menerima kontrak tanpa DP/retensi karena service mempertahankan nilai lama', () => {

@@ -13,11 +13,17 @@ const BASE = {
 };
 
 describe('availableTermActions', () => {
-  it('BELUM_BAYAR menawarkan bayar dan serah giro', () => {
-    expect(availableTermActions({ ...BASE, status: 'BELUM_BAYAR' })).toEqual([
-      'bayar',
-      'serahkan-giro',
-    ]);
+  it('BELUM_BAYAR non-GIRO hanya menawarkan bayar', () => {
+    expect(availableTermActions({ ...BASE, status: 'BELUM_BAYAR' })).toEqual(['bayar']);
+    expect(
+      availableTermActions({ ...BASE, paymentMethod: 'CASH', status: 'BELUM_BAYAR' }),
+    ).toEqual(['bayar']);
+  });
+
+  it('BELUM_BAYAR dengan metode GIRO hanya menawarkan serah giro', () => {
+    expect(
+      availableTermActions({ ...BASE, paymentMethod: 'GIRO', status: 'BELUM_BAYAR' }),
+    ).toEqual(['serahkan-giro']);
   });
 
   it('GIRO_BEREDAR menawarkan cairkan giro dan batalkan', () => {

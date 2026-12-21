@@ -114,12 +114,6 @@ model Project {
   cashFlowEndYear    Int
   cashFlowEndMonth   Int
 
-  // Konfigurasi lead-time proyek (hari kalender)
-  approvalLeadDays Int @default(20)
-  poLeadDays       Int @default(18)
-  dpLeadDays       Int @default(15)
-  giroLeadDays     Int @default(2)
-
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -311,19 +305,10 @@ model PurchaseOrderItem {
   supplierName String?
 
   poValue            Decimal @db.Decimal(18, 2)
-  dpPercentage       Decimal @default(20) @db.Decimal(5, 2)
-  settlementTermDays Int     @default(30)
-  productionLeadDays Int     @default(0)
 
-  // Target material tiba di lokasi
+  // Target material tiba di lokasi. Penanda saja: tidak lagi menurunkan
+  // milestone atau jadwal pembayaran apa pun.
   mosTargetDate DateTime? @db.Date
-
-  // Computed/cached milestone (dihitung scheduler)
-  maxApprovalDate   DateTime? @db.Date
-  maxPoDate         DateTime? @db.Date
-  dpDueDate         DateTime? @db.Date
-  giroDate          DateTime? @db.Date
-  settlementDueDate DateTime? @db.Date
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -340,7 +325,8 @@ model PurchaseOrderItem {
 }
 
 /// Termin pembayaran PO yang fleksibel (1..n baris sesuai kesepakatan supplier).
-/// Aditif: PO lama tanpa termin tetap memakai `CashOutSchedule` hasil jadwal MOS.
+/// Satu-satunya sumber jadwal Cash Out. `CashOutSchedule` lama dipertahankan
+/// sebagai arsip sampai migrasi terverifikasi.
 model PoPaymentTerm {
   id                  String              @id @default(cuid())
   purchaseOrderItemId String
@@ -367,6 +353,7 @@ model PoPaymentTerm {
   updatedAt DateTime @updatedAt
 
   purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id], onDelete: Cascade)
+  notifications     Notification[]
 
   @@index([purchaseOrderItemId, sortOrder])
   @@index([status])
@@ -403,8 +390,8 @@ model CashOutSchedule {
 // Notifikasi Pengingat Jatuh Tempo (Kelipatan 2 Minggu)
 // ---------------------------------------------------------------------------
 
-// Dua jenis pengingat: (1) jadwal PO lewat jatuh tempo untuk KEUANGAN, dengan
-// unique `[userId, purchaseOrderId, installmentType, overdueCycle]` per siklus
+// Dua jenis pengingat: (1) termin rencana bayar PO lewat jatuh tempo untuk
+// KEUANGAN, dengan unique `[userId, poPaymentTermId, overdueCycle]` per siklus
 // 14 hari; (2) tagihan kontrak lewat jatuh tempo H+2 untuk PIC Proyek, dengan
 // unique `[userId, contractBillingId, billingCycle]`. Kolom nullable membuat
 // kedua unique constraint saling lepas (NULL dianggap berbeda oleh PostgreSQL),
@@ -414,6 +401,7 @@ model Notification {
   userId            String
   projectId         String
   purchaseOrderId   String?
+  poPaymentTermId   String?
   installmentType   PaymentType?
   overdueCycle      Int         @default(0)
   contractBillingId String?
@@ -428,9 +416,11 @@ model Notification {
   user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   project           Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
   purchaseOrderItem PurchaseOrderItem? @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  poPaymentTerm     PoPaymentTerm?     @relation(fields: [poPaymentTermId], references: [id], onDelete: Cascade)
   contractBilling   ContractBilling?   @relation(fields: [contractBillingId], references: [id], onDelete: Cascade)
 
   @@unique([userId, purchaseOrderId, installmentType, overdueCycle])
+  @@unique([userId, poPaymentTermId, overdueCycle])
   @@unique([userId, contractBillingId, billingCycle])
   @@index([userId, isRead])
   @@index([projectId])

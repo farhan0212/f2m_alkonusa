@@ -22,7 +22,7 @@ import { comparePeriod, isValidPeriod, type Period } from './period';
  * - Cash Out dihitung per baris termin (bukan per PO utuh) agar PO parsial akurat.
  * - Tidak ada saldo kas akhir pada output; hanya flag `isDeficit` dari matriks.
  * - Baris PO lama tanpa `PoPaymentTerm` tetap dibaca melalui fallback
- *   `CashOutSchedule` (`isPaid`), sesuai logika lama.
+ *   `PoPaymentTerm` (`status`), sesuai logika termin.
  *
  * Modul ini murni: tanpa React/Next/Prisma/I/O.
  */

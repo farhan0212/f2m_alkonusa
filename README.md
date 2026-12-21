@@ -26,8 +26,10 @@ npx tsc --noEmit
 npx next build
 ```
 
-Status verifikasi terakhir (2026-12-17): 34 file / 334 test lulus, type check
-dan build produksi sukses.
+Status verifikasi terakhir (2026-12-21): 46 file / 402 test lulus, type check
+dan build produksi sukses. MOS kini hanya penanda; jadwal Cash Out berasal dari
+termin rencana bayar (`PoPaymentTerm`). Untuk memigrasikan jadwal MOS lama:
+`npm run db:migrate:cashout-to-terms` (dry-run) lalu tambahkan `-- --apply`.
 
 Rincian dokumentasi:
 
@@ -44,9 +46,9 @@ Rincian dokumentasi:
 - [`docs/FINANCE_SEMUA_PO.md`](docs/FINANCE_SEMUA_PO.md) — sidebar navigasi
   (F2M & Finance), halaman Semua PO lintas proyek (mode Per PO / Per Termin),
   API, KPI, dan aksi termin.
-- [`docs/PO_PAYMENT_TERMS.md`](docs/PO_PAYMENT_TERMS.md) — termin pembayaran
-  fleksibel PO (`PoPaymentTerm`), rekonsiliasi CQ = 0, arus kas berbasis
-  tanggal efektif (termasuk giro mundur), API, dan RBAC.
+- [`docs/PO_PAYMENT_TERMS.md`](docs/PO_PAYMENT_TERMS.md) — rencana bayar PO
+  (`PoPaymentTerm`), rekonsiliasi CQ = 0, arus kas berbasis tanggal efektif
+  (termasuk giro mundur), migrasi jadwal lama, API, dan RBAC.
 
 ## Deployment Produksi
 

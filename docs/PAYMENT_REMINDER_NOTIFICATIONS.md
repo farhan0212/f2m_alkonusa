@@ -1,9 +1,10 @@
 # Pengingat Jatuh Tempo Pembayaran Berulang (2 Mingguan)
 
-Fitur ini mengirim notifikasi in-app kepada divisi **Keuangan** ketika jadwal
-pembayaran PO (DP atau Pelunasan) terlewat **14 hari atau lebih**, lalu
-mengulanginya setiap kelipatan 14 hari. `ADMIN` dapat memantau seluruh
-notifikasi melalui lonceng header. Tanggal pengerjaan: **2026-12-16**.
+Fitur ini mengirim notifikasi in-app kepada divisi **Keuangan** ketika **termin
+rencana bayar PO** terlewat **14 hari atau lebih**, lalu mengulanginya setiap
+kelipatan 14 hari. `ADMIN` dapat memantau seluruh notifikasi melalui lonceng
+header. Tanggal pengerjaan: **2026-12-16**; sumber pengingat dipindahkan ke
+`PoPaymentTerm` pada **2026-12-21**.
 
 ## 1. Skema Database
 
@@ -15,7 +16,8 @@ Model baru `Notification` pada `prisma/schema.prisma` (tabel `notifications`):
 | `userId` | `String` | Penerima, yaitu anggota proyek ber-role `KEUANGAN`. |
 | `projectId` | `String` | Proyek terkait. |
 | `purchaseOrderId` | `String` | Item PO (`PurchaseOrderItem`). |
-| `installmentType` | `PaymentType` | `DP` atau `PELUNASAN`. |
+| `poPaymentTermId` | `String?` | Termin rencana bayar (`PoPaymentTerm`) sumber pengingat. |
+| `installmentType` | `PaymentType?` | Kolom legacy `DP`/`PELUNASAN`; null untuk pengingat termin baru. |
 | `overdueCycle` | `Int` | Siklus 2 mingguan ke-1, ke-2, dst. |
 | `title`, `message` | `String` | Ringkasan dan pesan lengkap. |
 | `dueDate` | `DateTime @db.Date` | Tanggal jatuh tempo saat notifikasi dibuat. |
@@ -23,10 +25,13 @@ Model baru `Notification` pada `prisma/schema.prisma` (tabel `notifications`):
 | `isRead` | `Boolean` | Default `false`. |
 | `createdAt` | `DateTime` | Default `now()`. |
 
-**Anti-duplikasi:** `@@unique([userId, purchaseOrderId, installmentType, overdueCycle])`.
-Constraint ini yang menjamin cron boleh dijalankan berkali-kali tanpa pernah
-mengirim notifikasi ganda untuk siklus yang sama. Index tambahan:
-`[userId, isRead]`, `[projectId]`, `[createdAt]`.
+**Anti-duplikasi:** `@@unique([userId, poPaymentTermId, overdueCycle])` untuk
+pengingat termin. Constraint lama
+`@@unique([userId, purchaseOrderId, installmentType, overdueCycle])` dan
+`@@unique([userId, contractBillingId, billingCycle])` tetap dipertahankan untuk
+data legacy/tagihan. Constraint ini yang menjamin cron boleh dijalankan
+berkali-kali tanpa pernah mengirim notifikasi ganda untuk siklus yang sama.
+Index tambahan: `[userId, isRead]`, `[projectId]`, `[createdAt]`.
 
 Migrasi diterapkan dengan `npx prisma db push` (database lokal
 `f2m_mos_cashflow`) lalu `npx prisma generate`.
@@ -51,8 +56,9 @@ Implementasi: `src/server/services/reminderService.ts`.
 
 **Penerima:** `ProjectMember` pada proyek terkait dengan `projectRole =
 KEUANGAN`, atau `projectRole = null` dan role global user `KEUANGAN`, serta
-user aktif. Hanya jadwal `isPaid = false` yang dipindai; begitu jadwal
-ditandai lunas, pengingat berhenti.
+user aktif. Hanya termin berstatus selain `LUNAS` yang dipindai; begitu termin
+ditandai lunas, pengingat berhenti. Tanggal acuan memakai
+`paymentTermDueDate` (`plannedDate`, atau `giroDueDate` saat giro beredar).
 
 Fungsi murni `buildOverdueReminderPlan()` menyusun rencana notifikasi (dipakai
 unit test), sedangkan `dispatchOverduePaymentReminders()` mengambil data dari
@@ -64,7 +70,8 @@ Prisma, menyaring notifikasi yang sudah ada, lalu menyimpan dengan
 
 - Judul: `Jatuh Tempo Lewat 1 Minggu (Siklus #1)`
 - Pesan: `Jatuh Tempo Lewat 14 Hari (Siklus #1): Pelunasan PO-001 (Proyek X)
-  jatuh tempo 1 Jun 2026 sebesar Rp 10.000.000 belum dibayar.`
+  jatuh tempo 1 Jun 2026 sebesar Rp 10.000.000 belum dibayar.` Label `Pelunasan`
+  berasal dari `PoPaymentTerm.label` (bebas, mis. `DP`, `Termin 2`, `On Site`).
 
 ## 3. Endpoint & Penjadwalan
 

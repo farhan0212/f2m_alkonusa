@@ -107,7 +107,11 @@ function renderTab(procurement = makeTermProcurement(), notify = vi.fn()) {
 
 describe('po-tree termin', () => {
   it('menampilkan PO datar tanpa termin', () => {
-    const rows = flattenPoTermRows(makeProcurement().items[0].purchaseOrders, new Set());
+    const procurement = makeProcurement();
+    procurement.items[0].purchaseOrders[0].paymentTerms = [];
+    procurement.items[0].purchaseOrders[0].hasPaymentTerms = false;
+
+    const rows = flattenPoTermRows(procurement.items[0].purchaseOrders, new Set());
 
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: 'po', hasTerms: false, expanded: false, termCount: 0 });
@@ -137,7 +141,7 @@ describe('ProcurementTab hirarki termin', () => {
     const user = userEvent.setup();
     renderTab();
 
-    expect(screen.getByText('3 termin fleksibel')).toBeInTheDocument();
+    expect(screen.getAllByText('3 termin').length).toBeGreaterThan(0);
     expect(screen.getByText('Termin 1/3')).toBeInTheDocument();
     expect(screen.getByText('Termin 3/3')).toBeInTheDocument();
     expect(screen.getByText('BG-001', { exact: false })).toBeInTheDocument();

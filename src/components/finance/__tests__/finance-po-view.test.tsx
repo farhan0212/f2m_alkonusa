@@ -242,7 +242,7 @@ describe('FinancePoView', () => {
     expect(await screen.findByText('Termin 1')).toBeInTheDocument();
   });
 
-  it('menampilkan aksi pembayaran termin hanya untuk KEUANGAN/ADMIN', () => {
+  it('menampilkan aksi pembayaran termin sesuai metode hanya untuk KEUANGAN/ADMIN', () => {
     const term = makeTermRow();
     const data = makePage({
       view: 'termin',
@@ -265,11 +265,25 @@ describe('FinancePoView', () => {
     );
 
     expect(screen.getByRole('button', { name: 'Bayar' })).toHaveAttribute('type', 'button');
-    expect(screen.getByRole('button', { name: 'Serahkan Giro' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Serahkan Giro' })).not.toBeInTheDocument();
     unmount();
+
+    const giroView = render(
+      <ToastProvider>
+        <FinancePoView
+          initialData={makePage({ ...data, terms: [makeTermRow({ paymentMethod: 'GIRO' })] })}
+          userRole="KEUANGAN"
+        />
+      </ToastProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Serahkan Giro' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bayar' })).not.toBeInTheDocument();
+    giroView.unmount();
 
     renderView(data);
     expect(screen.queryByRole('button', { name: 'Bayar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Serahkan Giro' })).not.toBeInTheDocument();
     expect(screen.getByText('Hanya lihat')).toBeInTheDocument();
   });
 });

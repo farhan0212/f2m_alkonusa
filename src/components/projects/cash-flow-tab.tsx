@@ -1329,9 +1329,8 @@ export function CashFlowTab({
                       </p>
                       <p className="mt-0.5 text-xs leading-relaxed text-slate-700">
                         Divisi {item.divisionCode} • {item.description} • PO{" "}
-                        {formatCurrency(item.poValue)} • DP{" "}
-                        {formatCurrency(item.dpAmount)} • Pelunasan{" "}
-                        {formatCurrency(item.settlementAmount)}
+                        {formatCurrency(item.poValue)} • {item.periods.length} termin
+                        rencana bayar
                       </p>
                     </div>
                     <p className="rounded-md bg-white px-2 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
@@ -1408,7 +1407,7 @@ export function CashFlowTab({
                                     ? (PO_PAYMENT_METHOD_LABELS[
                                         period.paymentMethod
                                       ] ?? period.paymentMethod)
-                                    : "Termin fleksibel"}
+                                    : "Termin"}
                                   {period.termStatus
                                     ? ` • ${PO_PAYMENT_TERM_STATUS_LABELS[period.termStatus] ?? period.termStatus}`
                                     : ""}

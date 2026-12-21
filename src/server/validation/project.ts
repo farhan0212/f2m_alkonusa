@@ -3,7 +3,6 @@ import { z } from 'zod';
 
 import {
   CONTRACT_TYPES,
-  dayCountSchema,
   idString,
   isNonEmptyObject,
   isoDateString,
@@ -15,17 +14,6 @@ import {
   PROJECT_STATUSES,
   SYSTEM_ROLES,
 } from './common';
-
-export const leadTimeSettingsSchema = z.object({
-  approvalLeadDays: dayCountSchema.optional(),
-  poLeadDays: dayCountSchema.optional(),
-  dpLeadDays: dayCountSchema.optional(),
-  giroLeadDays: dayCountSchema.optional(),
-});
-
-export const leadTimeUpdateSchema = leadTimeSettingsSchema
-  .partial()
-  .refine(isNonEmptyObject, 'Minimal satu konfigurasi lead-time harus diisi.');
 
 const contractBaseSchema = z.object({
   id: idString.optional(),
@@ -111,7 +99,6 @@ const projectMemberSchema = z.object({
 
 export const projectCreateSchema = projectBaseSchema
   .extend({
-    leadTimes: leadTimeSettingsSchema.optional(),
     contracts: z.array(contractInputSchema).min(1, 'Minimal satu kontrak harus dibuat.').max(10),
     members: z.array(projectMemberSchema).max(100).optional(),
   })
@@ -144,7 +131,6 @@ export type ProjectCreateInput = z.infer<typeof projectCreateSchema>;
 
 export const projectUpdateSchema = projectBaseSchema
   .partial()
-  .extend({ leadTimes: leadTimeUpdateSchema.optional() })
   .refine(isNonEmptyObject, 'Tidak ada perubahan proyek yang dikirim.');
 
 export type ProjectUpdateInput = z.infer<typeof projectUpdateSchema>;

@@ -61,12 +61,6 @@ export const saveProgressPlansSchema = z
 
 export type SaveProgressPlansInput = z.infer<typeof saveProgressPlansSchema>;
 
-export const setCashOutPaidSchema = z.object({
-  isPaid: z.boolean(),
-});
-
-export type SetCashOutPaidInput = z.infer<typeof setCashOutPaidSchema>;
-
 export const createSnapshotSchema = z.object({
   snapshotName: z.string().trim().min(1, 'Nama snapshot wajib diisi.').max(100),
   periodYear: periodYearSchema,

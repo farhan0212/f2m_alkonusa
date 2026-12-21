@@ -1,5 +1,15 @@
 # AGENTS.md — F2M Schedule MOS & Project Cash Flow Management
 
+## Output Style (Caveman Hybrid)
+
+- **Mode `plan` (diskusi & rencana):** Gunakan bahasa normal, jelas, dan lengkap. Jelaskan _trade-off_ dan _edge-case_. Jangan pakai kompresi caveman.
+- **Mode `build` (eksekusi kode & debugging):** Gunakan gaya caveman untuk balasan chat/laporan status:
+  - Langsung ke inti: `[file/aksi] -> [hasil]`.
+  - Hapus sapaan, basa-basi, dan penutup.
+  - Pertahankan kode, path file, command terminal, angka, dan pesan error 100% _verbatim_ (jangan disingkat/diubah).
+  - Jangan hapus kata negasi (_tidak, jangan, bukan, hanya_) atau peringatan keamanan.
+- **Dokumentasi (`.md`, README, API docs, komentar panjang):** Selalu gunakan bahasa normal yang rapi dan nyaman dibaca manusia. Jangan pernah menerapkan gaya caveman ke dalam isi file dokumentasi.
+
 Anda adalah Senior Full-Stack Engineer & Financial Systems Architect yang sedang membangun aplikasi web enterprise untuk menggantikan sistem manajemen proyek & arus kas berbasis Excel (`Schedule MOS & Cash Flow`) menjadi aplikasi multi-proyek berbasis database relasional yang presisi, cepat, dan aman.
 
 Sebelum menulis kode apa pun, baca dan patuhi seluruh spesifikasi teknis di `docs/DOKUMENTASI_DAN_BLUEPRINT_F2M_MOS_CASHFLOW.md` serta skema di `prisma/schema.prisma`.
@@ -22,9 +32,9 @@ Sebelum menulis kode apa pun, baca dan patuhi seluruh spesifikasi teknis di `doc
 Pisahkan logika bisnis inti dari framework UI dan ORM agar mudah diuji secara terisolasi:
 
 - `src/core/engine/` — **Pure Calculation Engine** (TypeScript murni, DILARANG mengimpor `react`, `next`, atau `@prisma/client` di folder ini).
-  - `scheduler.ts` — Kalkulasi mundur 5 milestone tanggal dari `mosTargetDate`.
-  - `poSplitter.ts` — Pemecahan nominal PO (`dpAmount`, `settlementAmount`) & agregasi Multi-PO / Split PO terhadap satu `pbBudgetValue`.
-  - `cashOutDistributor.ts` — Distribusi jadwal pembayaran (`DP` dan `PELUNASAN`) ke matriks `(periodYear, periodMonth)`.
+  - `calendarDate.ts` — Helper tanggal kalender (`parseCalendarDate`, `formatIsoDate`) berbasis `date-fns`.
+  - `paymentTerms.ts` — Rencana bayar PO (`PoPaymentTerm`), tanggal efektif kas keluar, rekonsiliasi `CQ = 0`, dan pembacaan Cash Out satu PO.
+  - `poSplitter.ts` — Agregasi Multi-PO / Split PO terhadap satu `pbBudgetValue` (tanpa pemecahan DP/Pelunasan).
   - `cashInCalculator.ts` — Kalkulasi `Cash In` bulanan dari delta `cumulativeProgress` kontrak utama & addendum dengan pemotongan proporsional DP dan Retensi, ditambah aliran masuk DP awal.
   - `liquidityEngine.ts` — Agregasi `Total Cash In`, `Total Cash Out`, `Nett Cash Flow`, `Cumulative Cash Balance`, flag `hasDeficitAlert`, dan validator rekonsiliasi `CQ = 0`.
 - `src/server/` — Layanan backend, koneksi Prisma (`db.ts`), autentikasi, middleware RBAC, audit logger (`ActivityLog`), dan mutasi database transaksional.
@@ -35,20 +45,18 @@ Pisahkan logika bisnis inti dari framework UI dan ORM agar mudah diuji secara te
 ## 3. Aturan Bisnis & Rumus Inti (Wajib Dipatuhi)
 
 1. **Multi-Proyek (`1 Master = 1 Proyek`):**
-   - Setiap proyek memiliki identitas, nilai kontrak utama & addendum, konfigurasi lead-time, divisi pekerjaan (standar A–E), serta rentang bulan cash flow masing-masing.
+   - Setiap proyek memiliki identitas, nilai kontrak utama & addendum, divisi pekerjaan (standar A–E), serta rentang bulan cash flow masing-masing.
    - Halaman utama (`/`) menampilkan **Portfolio Executive Dashboard** (gabungan saldo kas, kontrak, dan status proyek aktif) sekaligus daftar proyek untuk masuk ke detail proyek (`/projects/[id]`).
 
-2. **5-Milestone Backward Scheduling (dari `mosTargetDate`):**
-   - Gunakan konfigurasi lead-time milik proyek (`approvalLeadDays` default `20`, `poLeadDays` default `18`, `dpLeadDays` default `15`, `giroLeadDays` default `2`) serta `productionLeadDays` dan `settlementTermDays` pada masing-masing item PO:
-     - `maxApprovalDate` = `mosTargetDate - (productionLeadDays + approvalLeadDays)` hari
-     - `maxPoDate` = `mosTargetDate - (productionLeadDays + poLeadDays)` hari
-     - `dpDueDate` = `mosTargetDate - (productionLeadDays + dpLeadDays)` hari
-     - `giroDate` = `mosTargetDate - giroLeadDays` hari
-     - `settlementDueDate` = `giroDate + settlementTermDays` hari (TOP)
-   - Jika `mosTargetDate` bernilai `null`, kelima tanggal milestone dikembalikan sebagai `null` (jangan melempar error runtime).
+2. **MOS sebagai Penanda & Rencana Bayar Manual:**
+   - `PurchaseOrderItem.mosTargetDate` hanya penanda target material siap. MOS **tidak** dipakai untuk menghitung tanggal approval, PO, DP, giro, pelunasan, atau jadwal Cash Out.
+   - Rencana bayar diisi manual per PO melalui `PoPaymentTerm` (1..n termin; minimal satu termin per PO). Setiap termin memiliki label, persentase/nominal, tanggal rencana bayar, metode, dan status pembayaran.
+   - Nominal termin direkonsiliasi otomatis agar `SUM(amount) = poValue` (CQ = 0); selisih pembulatan diserap ke termin terakhir.
+   - Purchasing/Admin mengelola rencana bayar; Keuangan/Admin memverifikasi status pembayaran dan giro. Modul Keuangan hanya membaca rencana bayar sebagai sumber Cash Out.
+   - `dpPercentage`, `settlementTermDays`, `productionLeadDays`, kolom milestone PO, dan konfigurasi lead-time proyek **sudah dihapus** dari schema.
 
 3. **Penanganan Multi-PO / Split PO (Zero Double-Counting):**
-   - Satu item anggaran (`MaterialBudgetItem` dengan `pbBudgetValue`) dapat dipecah menjadi 1 atau lebih transaksi `PurchaseOrderItem` (berbeda merk, supplier, termin, atau jadwal MOS).
+   - Satu item anggaran (`MaterialBudgetItem` dengan `pbBudgetValue`) dapat dipecah menjadi 1 atau lebih transaksi `PurchaseOrderItem` (berbeda merk, supplier, termin, atau target MOS).
    - Nilai `pbBudgetValue` hanya dihitung **satu kali** di tingkat `MaterialBudgetItem`. Agregasi PO membandingkan `SUM(poValue)` terhadap `pbBudgetValue` (`variance = pbBudgetValue - SUM(poValue)`).
    - Mendukung status `isForecast = true` (estimasi perencanaan) maupun `isForecast = false` (PO resmi bernomor).
 
@@ -57,14 +65,14 @@ Pisahkan logika bisnis inti dari framework UI dan ORM agar mudah diuji secara te
    - Nilai bruto termin dipotong secara proporsional oleh persentase **DP** (default `20%`) dan **Retensi** (default `5%`), ditambah penerimaan DP awal pada bulan pembayaran DP kontrak/addendum.
 
 5. **Rekonsiliasi Zero-Tolerance (`CQ = 0`):**
-   - Untuk setiap item PO aktif, `SUM(CashOutSchedule.amount)` HARUS sama persis dengan `PurchaseOrderItem.poValue` (`selisih = 0`). Selisih pembulatan sen/Rupiah wajib diserap ke termin pelunasan terakhir.
+   - Untuk setiap item PO aktif, `SUM(PoPaymentTerm.amount)` HARUS sama persis dengan `PurchaseOrderItem.poValue` (`selisih = 0`). Selisih pembulatan sen/Rupiah wajib diserap ke termin terakhir.
 
 ---
 
 ## 4. Keamanan, RBAC & Audit Trail
 
 1. **7 Role Sistem (`SystemRole`):**
-   - `ADMIN`: Akses penuh ke seluruh proyek, konfigurasi kontrak/lead-time, manajemen user, dan semua modul.
+   - `ADMIN`: Akses penuh ke seluruh proyek, konfigurasi kontrak, manajemen user, dan semua modul.
    - `DIREKSI`: Akses baca (_Read-Only_) ke seluruh proyek di Portfolio Dashboard, grafik arus kas, dan fitur Export Excel (`.xlsx`). Dilarang memodifikasi data (kecuali prosedur darurat buka kembali periode).
    - `PIC_PROYEK`: Tim lapangan (PIC Proyek). Untuk sementara hak aksesnya identik dengan `PM_PROYEK`: hanya mengubah `mosTargetDate` pada item material di proyek yang ditugaskan (`ProjectMember`).
    - `PM_PROYEK`: Tim lapangan (PM Proyek). Untuk sementara identik dengan `PIC_PROYEK`; hak akses masing-masing akan ditetapkan kemudian.
@@ -190,6 +198,8 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **RBAC:** entity `PoPaymentTerm` di `src/server/rbac/constants.ts`; tulis termin khusus `ADMIN`/`PURCHASING`; transisi status khusus `ADMIN`/`KEUANGAN`; `DIREKSI` read-only; ditegakkan di backend (403). `amount` adalah field sah `PoPaymentTerm`, jadi **bukan** field sistem global; `CashOutSchedule` tetap menolak `amount` karena `ENTITY_FIELDS`-nya hanya `isPaid`.
 - **UI `/finance/po`:** toggle **Per PO** / **Per Termin**, 5 KPI (tambah **Giro Beredar**), filter metode & rentang tanggal efektif, tabel termin dengan aksi (dialog `FinancePoActionDialog` dengan toast/Alert/loading guard), Export Excel dua sheet (`Semua PO Lintas Proyek` + `Termin Pembayaran PO`). `page.tsx` meneruskan `userRole`.
 - **Editor termin:** `src/components/projects/po-payment-terms-editor.tsx` terintegrasi di `purchase-order-dialog.tsx` (PO tersimpan, `ADMIN`/`PURCHASING`); `procurement-tab.tsx` menampilkan badge jumlah termin; `cash-flow-tab.tsx` merender baris termin dengan tombol aksi pembayaran (dialog bersama `FinancePoActionDialog`, khusus `ADMIN`/`KEUANGAN`, tanpa `set-paid` legacy untuk baris termin). Baris `CashOutSchedule` legacy tetap memakai tombol **Tandai Lunas**.
+- **Aksi pembayaran mengikuti metode termin (Ditambahkan 2026-12-21):** `availableTermActions` (`finance-po-action-dialog.tsx`) menampilkan **Serahkan Giro** hanya untuk termin `BELUM_BAYAR` bermetode `GIRO`, dan **Bayar** hanya untuk metode `TRANSFER`/`CASH` (termasuk `null`). Backend `transitionPaymentTerm` menegakkan aturan yang sama dengan `409`: `serahkan-giro` ditolak bila metode bukan `GIRO`, `bayar` ditolak bila metode `GIRO`. Aksi `batalkan` pada termin giro mengembalikan metode ke `TRANSFER`. Tes UI diperbarui untuk kedua metode; rincian di `docs/PO_PAYMENT_TERMS.md`.
+- **Verifikasi 2026-12-21:** `npx tsc --noEmit` lulus; `npx vitest run` 48 file / 438 test lulus; `npx next build` sukses.
 - **Tindak lanjut diketahui:** pengingat jatuh tempo (`reminderService.ts`) belum mencakup `PoPaymentTerm`; lihat `docs/PO_PAYMENT_TERMS.md`.
 - **Verifikasi 2026-12-17:** `npx prisma generate` + `npx prisma db push --skip-generate` sukses; `npx tsc --noEmit` lulus; `npx vitest run` 34 file / 334 test lulus; `npx next build` sukses. Rincian: `docs/PO_PAYMENT_TERMS.md` dan `docs/FINANCE_SEMUA_PO.md`.
 
@@ -251,3 +261,15 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - **UI:** `portfolio-dashboard.tsx` (KPI + tabel), `portfolio-cash-flow-chart.tsx` (4 batang: Cash In/Cash Out rencana & realisasi; 2 garis: saldo proyeksi & realisasi), `portfolio-cash-flow-matrix.tsx` (matriks + total).
 - **Batasan:** DP awal realisasi belum punya tabel pembayaran sendiri sehingga saldo realisasi mengikuti neto progres (tanpa DP awal); termin tanpa tanggal tidak masuk kurva; saldo awal proyek masih 0.
 - **Verifikasi 2026-12-19:** `npx tsc --noEmit` lulus; `npx vitest run` 48 file / 437 test lulus; `npx next build` sukses. Rincian: `docs/PORTFOLIO_CASH_FLOW.md`.
+
+## 18. Rencana Bayar Manual sebagai Sumber Tunggal Cash Out & Penghapusan Lead-Time MOS (Ditambahkan 2026-12-21)
+
+- **Ringkasan:** MOS (`PurchaseOrderItem.mosTargetDate`) kini hanya penanda target material. Seluruh perhitungan mundur dari MOS (approval, PO, DP, giro, pelunasan) dan konfigurasi lead-time proyek dihapus. Rencana bayar manual (`PoPaymentTerm`) menjadi satu-satunya sumber jadwal Cash Out. Aturan ini menggantikan ketentuan lead-time/MOS dan fallback jadwal MOS pada §12 dan §16.
+- **Schema (destruktif, sudah diterapkan):** `Project.approvalLeadDays`, `poLeadDays`, `dpLeadDays`, `giroLeadDays`; `PurchaseOrderItem.dpPercentage`, `settlementTermDays`, `productionLeadDays`, `maxApprovalDate`, `maxPoDate`, `dpDueDate`, `giroDate`, `settlementDueDate` dihapus. `Notification` mendapat `poPaymentTermId` + unique `[userId, poPaymentTermId, overdueCycle]`. Tabel `CashOutSchedule` dipertahankan sebagai arsip sampai migrasi terverifikasi.
+- **Rencana bayar:** setiap PO wajib memiliki minimal satu termin. Editor termin tersedia langsung di form **buat PO** (draft dikirim bersama PO dalam satu transaksi) dan di mode ubah PO. Tanggal rencana bayar diisi manual; tidak ada prefill/interpolasi dari MOS. `PUT .../terms` menolak daftar kosong. `SUM(amount) = poValue` dijaga `buildReconciledPaymentTerms` (CQ = 0).
+- **Server:** `procurementService` tidak lagi menghitung milestone atau membuat `CashOutSchedule`; `regenerateProjectCashOut` dan endpoint konfigurasi lead-time dihapus. `paymentTermService` tidak lagi meregenerasi jadwal MOS saat termin dihapus. `cashFlowService`, `financePoService`, dan `reminderService` membaca `PoPaymentTerm` (bukan `CashOutSchedule`). Aksi legacy `set-paid` pada cash flow dihapus.
+- **Engine:** `scheduler.ts` dan `cashOutDistributor.ts` dihapus; helper tanggal pindah ke `calendarDate.ts`. `paymentTerms.ts` tidak lagi memiliki fallback ke MOS. `poSplitter.ts` hanya menyisakan agregasi Multi-PO (tanpa pemecahan DP/Pelunasan).
+- **Migrasi data:** `scripts/migrate-cash-out-to-terms.ts` (default dry-run, `--apply`) memetakan `CashOutSchedule` ke `PoPaymentTerm` hanya untuk PO tanpa termin, mempertahankan nominal/status lunas/tanggal bayar, dan melewati PO dengan selisih nominal. Script idempoten; jadwal lama tidak dihapus. Perintah: `npm run db:migrate:cashout-to-terms -- --apply`.
+- **UI:** form PO tidak lagi menampilkan DP %, termin pelunasan, lead-time produksi, atau milestone; MOS tetap tampil sebagai penanda. Tab pengadaan menampilkan ringkasan rencana bayar (total, dibayar, jumlah termin, jatuh tempo berikutnya). Master proyek tidak lagi memiliki bagian lead-time. Finance hanya menampilkan termin rencana bayar.
+- **RBAC:** Purchasing/Admin mengelola PO dan rencana bayar; Keuangan/Admin mengelola status pembayaran/giro; PIC/PM Proyek hanya `mosTargetDate` dan tidak dipaksa mengisi termin saat hanya mengubah MOS.
+- **Verifikasi 2026-12-21:** `npx prisma db push --accept-data-loss` + `npx prisma generate` sukses; migrasi data 9 PO / 18 termin (dry-run lalu apply, idempoten); `npx tsc --noEmit` lulus; `npx vitest run` 46 file / 402 test lulus; `npx next build` sukses. Rincian: `docs/PO_PAYMENT_TERMS.md`.

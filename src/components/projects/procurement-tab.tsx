@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import Decimal from 'decimal.js';
 
 import { Alert, EmptyState } from '@/components/ui/alert';
 import { Badge, PoStatusBadge } from '@/components/ui/badge';
@@ -398,13 +399,9 @@ export function ProcurementTab({
                                 <th className="sticky top-0 z-10 bg-slate-100 px-3 py-2.5 font-bold">Status / No. PO</th>
                                 <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Merk / Supplier</th>
                                 <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 text-right font-bold">Nilai PO</th>
-                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 text-right font-bold">DP / Pelunasan</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 text-right font-bold">Rencana Bayar</th>
                                 <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Target MOS</th>
-                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Approval</th>
-                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Maks. PO</th>
-                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">DP Due</th>
-                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Giro</th>
-                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Pelunasan</th>
+                                <th className="sticky top-0 z-10 bg-slate-100 px-2 py-2.5 font-bold">Termin</th>
                                 <th className="sticky top-0 z-10 bg-slate-100 px-3 py-2.5 text-right font-bold">Aksi</th>
                               </tr>
                             </thead>
@@ -420,6 +417,19 @@ export function ProcurementTab({
                                 }
 
                                 const order = row.order;
+                                const termTotal = order.paymentTerms.reduce(
+                                  (sum, term) => sum.plus(term.amount),
+                                  new Decimal(0),
+                                );
+                                const paidTotal = order.paymentTerms
+                                  .filter((term) => term.status === 'LUNAS')
+                                  .reduce((sum, term) => sum.plus(term.amount), new Decimal(0));
+                                const nextDueDate =
+                                  order.paymentTerms
+                                    .filter((term) => term.status !== 'LUNAS')
+                                    .map((term) => term.plannedDate ?? term.giroDueDate)
+                                    .filter((value): value is string => value !== null)
+                                    .sort()[0] ?? null;
 
                                 return (
                                 <tr
@@ -443,7 +453,7 @@ export function ProcurementTab({
                                         ) : null}
                                         {order.hasPaymentTerms ? (
                                           <Badge tone="violet">
-                                            {order.paymentTerms.length} termin fleksibel
+                                            {order.paymentTerms.length} termin
                                           </Badge>
                                         ) : null}
                                       </div>
@@ -460,10 +470,10 @@ export function ProcurementTab({
                                   </td>
                                   <td className="px-2 py-2.5 text-right align-top tabular-nums text-slate-700">
                                     <span className="block font-medium">
-                                      {formatCurrency(order.dpAmount)}
+                                      {formatCurrency(termTotal.toFixed(2))}
                                     </span>
                                     <span className="block text-xs text-slate-600">
-                                      {formatCurrency(order.settlementAmount)}
+                                      Dibayar {formatCurrency(paidTotal.toFixed(2))}
                                     </span>
                                   </td>
                                   <td className="px-2 py-2.5 align-top">
@@ -471,24 +481,16 @@ export function ProcurementTab({
                                       {formatDate(order.mosTargetDate)}
                                     </span>
                                     <span className="block text-xs text-slate-600">
-                                      {order.productionLeadDays} hari produksi • TOP{' '}
-                                      {order.settlementTermDays} hari
+                                      Penanda target material
                                     </span>
                                   </td>
-                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
-                                    {formatDate(order.milestones.maxApprovalDate)}
-                                  </td>
-                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
-                                    {formatDate(order.milestones.maxPoDate)}
-                                  </td>
-                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
-                                    {formatDate(order.milestones.dpDueDate)}
-                                  </td>
-                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
-                                    {formatDate(order.milestones.giroDate)}
-                                  </td>
-                                  <td className="px-2 py-2.5 align-top tabular-nums text-slate-700">
-                                    {formatDate(order.milestones.settlementDueDate)}
+                                  <td className="px-2 py-2.5 align-top text-slate-700">
+                                    <span className="block font-semibold text-slate-900">
+                                      {order.paymentTerms.length} termin
+                                    </span>
+                                    <span className="block text-xs text-slate-600">
+                                      Jatuh tempo berikutnya: {formatDate(nextDueDate)}
+                                    </span>
                                   </td>
                                   <td className="px-3 py-2.5 align-top text-right">
                                     <div className="flex flex-col items-end gap-1">
@@ -543,7 +545,7 @@ export function ProcurementTab({
                                 <td className="px-2 py-2 text-right tabular-nums">
                                   {formatCurrency(item.aggregate.totalPoValue)}
                                 </td>
-                                <td className="px-2 py-2 text-right text-slate-600" colSpan={8}>
+                                <td className="px-2 py-2 text-right text-slate-600" colSpan={4}>
                                   Sisa terhadap PB: {formatCurrency(item.aggregate.variance)}
                                 </td>
                               </tr>

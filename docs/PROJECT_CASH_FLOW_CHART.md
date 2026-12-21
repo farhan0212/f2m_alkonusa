@@ -28,7 +28,7 @@ Seluruh pemetaan dilakukan oleh `buildCashFlowChartSeries`
 | --- | --- | --- |
 | `cashInRencana` | Rencana Progres Kumulatif — `CashFlowContractMonthDTO.totalCashIn` (tagihan/termin + DP awal). | Bulan rencana progres kontrak. |
 | `cashInRealisasi` | Realisasi Progres Kumulatif — `CashFlowContractMonthDTO.realizedCashIn` (neto progres realisasi). | Bulan realisasi progres kontrak. |
-| `cashOutRencana` | Baris `PoPaymentTerm` yang belum dibayar (`BELUM_BAYAR`, termasuk draft PO/DP/pelunasan). | `plannedDate`, atau jadwal MOS/fallback termin bila kosong. |
+| `cashOutRencana` | Baris `PoPaymentTerm` yang belum dibayar (`BELUM_BAYAR`, termasuk draft PO/DP/pelunasan). | `plannedDate` (manual; tanpa fallback MOS). |
 | `cashOutRealisasi` | Baris `PoPaymentTerm` berstatus `LUNAS` (DP, pelunasan produksi, dsb.). | `paidDate`; untuk Giro memakai tanggal jatuh tempo/cair. |
 
 Aturan bisnis yang ditegakkan:
@@ -52,8 +52,9 @@ sama dengan matriks:
 - `cashFlow.contracts[].months[]` — Rencana Cash In per kontrak (`totalCashIn`)
   dan realisasi (`realizationProgress`, `realizedCashIn`) dari
   `MonthlyProgressRealization`.
-- `cashFlow.items[].periods[]` — baris termin PO (`termStatus`, `amount`) atau
-  jadwal MOS legacy (`isPaid`).
+- `cashFlow.items[].periods[]` — baris termin PO (`termStatus`, `amount`).
+  Jadwal MOS legacy tidak lagi diproduksi; data lama sudah dimigrasikan ke
+  termin.
 - `cashFlow.months[]` — daftar bulan matriks, `totalCashIn`/`totalCashOut`
   sebagai fallback snapshot lama, dan `isCumulativeDeficit`.
 - `cashFlow.hasDeficitAlert` — indikator peringatan defisit pada kartu grafik.
@@ -144,7 +145,8 @@ File: `src/core/engine/__tests__/cashFlowChart.test.ts` dan
 1. Pemetaan 4 seri per periode dari kontrak, termin, dan flag defisit.
 2. PO parsial: DP `LUNAS` masuk realisasi, sisa pelunasan `BELUM_BAYAR` masuk rencana.
 3. Status termin selain `LUNAS` tetap rencana walau `isPaid` menyesatkan.
-4. Fallback PO lama tanpa termin memakai `isPaid` jadwal MOS.
+4. PO lama tanpa termin tidak lagi menghasilkan baris cash out; data lama
+   dimigrasikan ke `PoPaymentTerm`.
 5. Snapshot lama tanpa kontrak/item memakai total bulanan; realisasi `0`.
 6. Nominal tidak valid menjadi `0`; semua nilai seri `number` finite.
 7. Output tidak memiliki `cumulativeBalance`/`closingCashBalance`/`saldoKasAkhir`.

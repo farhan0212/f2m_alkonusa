@@ -35,9 +35,6 @@ describe('RBAC field-level: matriks 5 role', () => {
           brand: 'Daikin',
           supplierName: 'PT Dingin Sejahtera',
           poValue: '1000000.00',
-          dpPercentage: '20',
-          settlementTermDays: 30,
-          productionLeadDays: 14,
           mosTargetDate: '2026-07-01',
         },
         'CREATE',
@@ -122,9 +119,6 @@ describe('RBAC field-level: matriks 5 role', () => {
           supplierName: 'PT Baja Nusantara',
           poNumber: 'PO/002',
           isForecast: false,
-          dpPercentage: '15',
-          settlementTermDays: 45,
-          productionLeadDays: 21,
           poValue: '750000000.00',
         },
         'UPDATE',
@@ -194,12 +188,12 @@ describe('RBAC field-level: matriks 5 role', () => {
       assertFieldPermissions(
         SystemRole.ADMIN,
         'PurchaseOrderItem',
-        { maxPoDate: '2026-07-01', poValue: '100.00' },
+        { paidAt: '2026-07-01', poValue: '100.00' },
         'UPDATE',
       ),
     );
 
-    expect(error.details).toMatchObject({ fields: [{ field: 'maxPoDate', reason: 'FIELD_SISTEM' }] });
+    expect(error.details).toMatchObject({ fields: [{ field: 'paidAt', reason: 'FIELD_SISTEM' }] });
   });
 
   it('tidak ada field entity yang juga terdaftar sebagai field sistem global', () => {

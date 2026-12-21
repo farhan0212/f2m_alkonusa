@@ -97,8 +97,8 @@ describe('replacePoPaymentTermsSchema', () => {
     expect(parsed.terms[1].amount).toBe('7000000.00');
   });
 
-  it('menerima daftar kosong untuk kembali ke jadwal MOS legacy', () => {
-    expect(replacePoPaymentTermsSchema.parse({ terms: [] }).terms).toEqual([]);
+  it('menolak daftar kosong karena PO wajib memiliki minimal satu termin', () => {
+    expect(() => replacePoPaymentTermsSchema.parse({ terms: [] })).toThrow();
   });
 
   it('menolak termin tanpa nominal/persentase atau mengirim keduanya', () => {
