@@ -1,16 +1,14 @@
 'use client';
 
+import Decimal from 'decimal.js';
 import {
   ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
-  BadgeCheck,
   Building2,
   ClipboardList,
   Plus,
-  TrendingUp,
   TriangleAlert,
-  Wallet,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -74,78 +72,59 @@ export function PortfolioDashboard({
         ]}
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          label="Total Nilai Kontrak"
-          value={formatCurrency(totals.contractValue)}
-          hint={`${totals.projectCount} proyek terdaftar`}
-          icon={<Building2 className="size-4" />}
-        />
-        <KpiCard
-          label="Total Anggaran PB"
-          value={formatCurrency(totals.totalPbBudgetValue)}
-          hint="Pagu anggaran material seluruh proyek"
-          tone="info"
-          icon={<ClipboardList className="size-4" />}
-        />
-        <KpiCard
-          label="Total Komitmen PO"
-          value={formatCurrency(totals.totalPoValue)}
-          hint="Termasuk PO forecast & multi-PO"
-          tone="info"
-          icon={<BadgeCheck className="size-4" />}
-        />
-        <KpiCard
-          label="Status Rekonsiliasi"
-          value={totals.unbalancedProjectCount === 0 ? 'CQ = 0' : `${totals.unbalancedProjectCount} proyek`}
-          hint={
-            totals.deficitProjectCount === 0
-              ? 'Seluruh item PO seimbang'
-              : `${totals.deficitProjectCount} proyek berpotensi defisit`
-          }
-          tone={totals.unbalancedProjectCount === 0 ? 'positive' : 'warning'}
-          icon={<TrendingUp className="size-4" />}
-        />
-      </div>
+      {totals.projectCount > 0 ? (
+        <section aria-label="Ringkasan KPI portofolio" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <KpiCard
+            label="Cash In Rencana"
+            value={formatCurrency(totals.totalCashIn)}
+            tone="info"
+            icon={<ArrowDownLeft className="size-4" />}
+          />
+          <KpiCard
+            label="Cash In Realisasi"
+            value={formatCurrency(totals.totalCashInRealized)}
+            tone="positive"
+            icon={<ArrowDownLeft className="size-4" />}
+          />
+          <KpiCard
+            label="Cash Out Rencana"
+            value={formatCurrency(totals.totalCashOutPlanned)}
+            tone="warning"
+            icon={<ArrowUpRight className="size-4" />}
+          />
+          <KpiCard
+            label="Cash Out Realisasi"
+            value={formatCurrency(totals.totalCashOutRealized)}
+            tone="negative"
+            icon={<ArrowUpRight className="size-4" />}
+          />
+          <KpiCard
+            label="Total Anggaran PB"
+            value={formatCurrency(totals.totalPbBudgetValue)}
+            hint="Pagu material seluruh proyek"
+            tone="info"
+            icon={<ClipboardList className="size-4" />}
+          />
+          <KpiCard
+            label="Total Nilai Kontrak"
+            value={formatCurrency(totals.contractValue)}
+            hint={`${totals.projectCount} proyek terdaftar`}
+            icon={<Building2 className="size-4" />}
+          />
+        </section>
+      ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <KpiCard
-          label="Cash In"
-          value={formatCurrency(totals.totalCashIn)}
-          hint={`Realisasi ${formatCurrency(totals.totalCashInRealized)}`}
-          tone="positive"
-          icon={<ArrowDownLeft className="size-4" />}
-        />
-        <KpiCard
-          label="Cash Out"
-          value={formatCurrency(totals.totalCashOut)}
-          hint={`Rencana ${formatCurrency(totals.totalCashOutPlanned)} • Realisasi ${formatCurrency(totals.totalCashOutRealized)}`}
-          tone="warning"
-          icon={<ArrowUpRight className="size-4" />}
-        />
-        <KpiCard
-          label="Saldo Kas Akhir"
-          value={formatCurrency(totals.closingCashBalance)}
-          hint={`Proyeksi • Realisasi ${formatCurrency(totals.closingCashBalanceRealized)}`}
-          tone={Number(totals.closingCashBalance) < 0 ? 'negative' : 'info'}
-          icon={<Wallet className="size-4" />}
-        />
-      </div>
-
-      {Number(totals.undatedCashOut) > 0 ? (
+      {new Decimal(totals.undatedCashOut).gt(0) ? (
         <p className="text-xs text-amber-700">
           Catatan: {formatCurrency(totals.undatedCashOut)} kewajiban termin PO belum memiliki tanggal
-          efektif sehingga belum masuk kurva saldo.
+          efektif sehingga tidak termasuk Cash Out bertanggal di atas.
         </p>
       ) : null}
 
       {totals.deficitProjectCount > 0 ? (
         <Alert tone="warning" title="Perhatian likuiditas">
-          <span className="inline-flex items-start gap-1.5">
-            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-            {totals.deficitProjectCount} proyek memiliki bulan dengan saldo kas kumulatif negatif.
-            Buka workspace proyek untuk melihat periode defisit pertama.
-          </span>
+          {totals.deficitProjectCount} proyek memiliki bulan dengan saldo kas kumulatif negatif.
+          Lihat badge Defisit pada Daftar Proyek di bawah.
         </Alert>
       ) : null}
 
@@ -250,7 +229,9 @@ export function PortfolioDashboard({
                     </td>
                     <td
                       className={`px-3 py-3 text-right font-semibold tabular-nums ${
-                        Number(project.closingCashBalance) < 0 ? 'text-rose-700' : 'text-slate-900'
+                        new Decimal(project.closingCashBalance).isNegative()
+                          ? 'text-rose-700'
+                          : 'text-slate-900'
                       }`}
                     >
                       <div>{formatCurrency(project.closingCashBalance)}</div>

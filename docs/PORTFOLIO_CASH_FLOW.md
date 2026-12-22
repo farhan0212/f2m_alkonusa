@@ -132,3 +132,35 @@ berubah makna: Cash In rencana, Cash Out total, dan saldo proyeksi.
 | `npx tsc --noEmit` | lulus |
 | `npx vitest run` | 48 file / 437 test lulus |
 | `npx next build` | sukses |
+
+## 8. Pembaruan 2026-12-22: Penyederhanaan Kartu KPI Dashboard
+
+Area kartu `portfolio-dashboard.tsx` dirapikan menjadi **enam KPI** dalam satu grid seragam
+(`sm:grid-cols-2 xl:grid-cols-3`):
+
+| Kartu | Sumber `totals` |
+|---|---|
+| Cash In Rencana | `totalCashIn` |
+| Cash In Realisasi | `totalCashInRealized` |
+| Cash Out Rencana | `totalCashOutPlanned` |
+| Cash Out Realisasi | `totalCashOutRealized` |
+| Total Anggaran PB | `totalPbBudgetValue` |
+| Total Nilai Kontrak | `contractValue` |
+
+Perubahan:
+
+- Kartu **Saldo Kas Akhir** dan **Status Rekonsiliasi** dihapus dari area KPI. Saldo tetap tampil di
+  Matriks Arus Kas dan tabel proyek; status rekonsiliasi tetap tampil per proyek pada kolom
+  Kesehatan.
+- Catatan `undatedCashOut` dipindah tepat di bawah grid kartu dan hanya dirender bila nilainya > 0
+  (dicek dengan `decimal.js`, bukan konversi `Number`).
+- Alert defisit likuiditas tetap ada dan kini mengarah ke badge Defisit pada Daftar Proyek.
+- Grid KPI tidak dirender bila belum ada proyek (`projectCount = 0`).
+- Label kartu memakai "Rencana"/"Realisasi" eksplisit agar tidak tertukar dengan nilai total.
+- Tanda saldo per proyek pada tabel juga memakai `decimal.js`.
+
+Verifikasi 2026-12-22:
+
+| Perintah | Hasil |
+|---|---|
+| `npx vitest run src/components/dashboard/__tests__/portfolio-dashboard.test.tsx` | 3 test lulus |

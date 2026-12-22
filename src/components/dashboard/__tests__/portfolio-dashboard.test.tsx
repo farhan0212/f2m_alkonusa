@@ -1,17 +1,74 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { makePortfolio } from '@/test/fixtures';
 import { PortfolioDashboard } from '../portfolio-dashboard';
 
+const KPI_LABELS = [
+  'Cash In Rencana',
+  'Cash In Realisasi',
+  'Cash Out Rencana',
+  'Cash Out Realisasi',
+  'Total Anggaran PB',
+  'Total Nilai Kontrak',
+];
+
 describe('PortfolioDashboard', () => {
-  it('menampilkan KPI arus kas, matriks, dan kolom Cash Out pada daftar proyek', () => {
+  it('menampilkan enam KPI ringkas tanpa kartu saldo dan rekonsiliasi', () => {
     render(<PortfolioDashboard role="DIREKSI" portfolio={makePortfolio()} />);
 
-    expect(screen.getByText('Saldo Kas Akhir')).toBeInTheDocument();
+    const kpi = within(screen.getByRole('region', { name: 'Ringkasan KPI portofolio' }));
+
+    for (const label of KPI_LABELS) {
+      expect(kpi.getByText(label)).toBeInTheDocument();
+    }
+
+    expect(screen.queryByText('Saldo Kas Akhir')).not.toBeInTheDocument();
+    expect(screen.queryByText('Status Rekonsiliasi')).not.toBeInTheDocument();
     expect(screen.getByText('Matriks Arus Kas Portofolio')).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Cash Out' })).toBeInTheDocument();
-    expect(screen.getAllByRole('columnheader', { name: 'Saldo Proyeksi' })).toHaveLength(2);
+  });
+
+  it('menampilkan catatan termin tanpa tanggal hanya bila ada', () => {
+    const base = makePortfolio();
+    const { rerender } = render(
+      <PortfolioDashboard
+        role="DIREKSI"
+        portfolio={{
+          ...base,
+          totals: { ...base.totals, undatedCashOut: '2500000.00' },
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/kewajiban termin PO belum memiliki tanggal/)).toBeInTheDocument();
+
+    rerender(<PortfolioDashboard role="DIREKSI" portfolio={base} />);
+
+    expect(
+      screen.queryByText(/kewajiban termin PO belum memiliki tanggal/),
+    ).not.toBeInTheDocument();
+  });
+
+  it('tidak merender kartu KPI saat belum ada proyek', () => {
+    const base = makePortfolio();
+
+    render(
+      <PortfolioDashboard
+        role="DIREKSI"
+        portfolio={{
+          ...base,
+          projects: [],
+          months: [],
+          totals: { ...base.totals, projectCount: 0 },
+        }}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('region', { name: 'Ringkasan KPI portofolio' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText('Belum ada proyek')).toBeInTheDocument();
   });
 });
