@@ -27,7 +27,8 @@ describe('PortfolioDashboard', () => {
     expect(screen.queryByText('Saldo Kas Akhir')).not.toBeInTheDocument();
     expect(screen.queryByText('Status Rekonsiliasi')).not.toBeInTheDocument();
     expect(screen.getByText('Matriks Arus Kas Portofolio')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Cash Out' })).toBeInTheDocument();
+    // Daftar Proyek dipindah ke /daftar-proyek.
+    expect(screen.queryByText('Daftar Proyek')).not.toBeInTheDocument();
   });
 
   it('menampilkan catatan termin tanpa tanggal hanya bila ada', () => {
@@ -69,6 +70,7 @@ describe('PortfolioDashboard', () => {
     expect(
       screen.queryByRole('region', { name: 'Ringkasan KPI portofolio' }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText('Belum ada proyek')).toBeInTheDocument();
+    // Empty state proyek ada di halaman /daftar-proyek, bukan dashboard.
+    expect(screen.queryByText('Belum ada proyek')).not.toBeInTheDocument();
   });
 });

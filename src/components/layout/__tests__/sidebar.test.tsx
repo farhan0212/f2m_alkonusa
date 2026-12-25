@@ -51,6 +51,10 @@ describe('Sidebar', () => {
     expect(screen.getByText('F2M')).toBeInTheDocument();
     expect(screen.getByText('Finance')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Portfolio Eksekutif' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Daftar Proyek' })).toHaveAttribute(
+      'href',
+      '/daftar-proyek',
+    );
     expect(screen.getByRole('link', { name: 'Kelola Anggota' })).toHaveAttribute(
       'href',
       '/admin/users',

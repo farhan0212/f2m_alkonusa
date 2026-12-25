@@ -36,7 +36,13 @@ export const NAV_GROUPS: readonly NavGroup[] = [
       {
         href: '/',
         label: 'Portfolio Eksekutif',
-        description: 'Ringkasan seluruh proyek dan daftar proyek aktif.',
+        description: 'Ringkasan gabungan seluruh proyek yang dapat Anda akses.',
+        roles: ALL_ROLES,
+      },
+      {
+        href: '/daftar-proyek',
+        label: 'Daftar Proyek',
+        description: 'Daftar proyek yang dapat Anda akses beserta status kesehatan.',
         roles: ALL_ROLES,
       },
       {

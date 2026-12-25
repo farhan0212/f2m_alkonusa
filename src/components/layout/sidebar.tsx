@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
+  FolderKanban,
   LayoutDashboard,
   Menu,
   PanelLeftClose,
@@ -23,6 +24,7 @@ const STORAGE_KEY = 'f2m.sidebar.collapsed';
 
 const ICONS: Record<string, LucideIcon> = {
   '/': LayoutDashboard,
+  '/daftar-proyek': FolderKanban,
   '/admin/users': Users,
   '/admin/activity-logs': ScrollText,
   '/finance/po': ReceiptText,
